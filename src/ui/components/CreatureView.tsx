@@ -1,0 +1,233 @@
+// @ts-nocheck
+// Vendored from CHIMERA (jamesondh/chimera-vocal-synth, MIT, Copyright (c) 2026 Jameson Hodge),
+// with Chinese labels and mobile adaptations for 声带模拟器. Upstream typechecks this code
+// under its own tsconfig (strict + allowImportingTsExtensions, without noUncheckedIndexedAccess);
+// this space's stricter index checking would flag hundreds of proven-safe accesses, so the
+// vendored files are not rechecked here. New code in this space is fully checked.
+import { useRef } from "react";
+import { usePhosphor } from "../usePhosphor.ts";
+import { useStore } from "../store.ts";
+import { creatureById } from "../../wasm/engine.ts";
+import type { CreatureDef } from "../../wasm/types.ts";
+import { liveTelemetry, previewTelemetry } from "../creatureLive.ts";
+import { TEXT, V, SLOTS, heat, pressureLevel } from "../colors.ts";
+import { beamPts, dot, hfont, label, LABEL_MIN, labelWidth, ring, seg, type Pt } from "../render/vector.ts";
+import { callName, creatureName } from "../zh.ts";
+import { createCreatureWords } from "../creatureWords.ts";
+import { flutePhraseActive } from "../flutePhrase.ts";
+
+/** 嘴巴（大象是象鼻尖）在图里的位置：拟声字从这里出生 */
+const MOUTH: Record<string, P> = {
+  songbird: [12.4, 2.7],
+  seal: [57, -0.5],
+  alligator: [112, -1],
+  elephant: [113, -148],
+};
+
+type P = [number, number];
+
+/** Catmull-Rom through the points; closed shapes wrap around. */
+function smooth(pts: P[], per: number, closed: boolean): P[] {
+  const n = pts.length;
+  if (n < 3) return pts.slice();
+  const at = (i: number) => (closed ? pts[(i + n) % n] : pts[Math.max(0, Math.min(n - 1, i))]);
+  const out: P[] = [];
+  const segs = closed ? n : n - 1;
+  for (let i = 0; i < segs; i++) {
+    const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+    for (let k = 0; k < per; k++) {
+      const t = k / per, t2 = t * t, t3 = t2 * t;
+      const f = (a: number, b: number, c: number, d: number) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      out.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+    }
+  }
+  if (!closed) out.push(pts[n - 1]);
+  return out;
+}
+
+interface TubeGeom {
+  tube: string;
+  label?: string;
+  inView: boolean;
+  pts: P[];
+  cum: number[];
+  length: number;
+}
+
+interface Geom {
+  silhouette: P[];
+  parts: { shade: number; pts: P[] }[];
+  tubes: TubeGeom[];
+}
+
+const geoms = new Map<string, Geom>();
+function geometry(def: CreatureDef): Geom {
+  let g = geoms.get(def.id);
+  if (g) return g;
+  const v = def.visual;
+  g = {
+    silhouette: smooth(v.silhouette, 8, true),
+    parts: (v.parts ?? []).map((p) => ({ shade: p.shade, pts: smooth(p.pts, 6, true) })),
+    tubes: v.tubes.map((t) => {
+      const pts = smooth(t.path, 6, false);
+      const cum = [0];
+      for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+      return { tube: t.tube, label: t.label, inView: t.inView !== false, pts, cum, length: cum[cum.length - 1] };
+    }),
+  };
+  geoms.set(def.id, g);
+  return g;
+}
+
+function pointAt(t: TubeGeom, s: number): P {
+  let i = 1;
+  while (i < t.cum.length - 1 && t.cum[i] < s) i++;
+  const u = Math.max(0, Math.min(1, (s - t.cum[i - 1]) / Math.max(1e-9, t.cum[i] - t.cum[i - 1])));
+  return [t.pts[i - 1][0] + (t.pts[i][0] - t.pts[i - 1][0]) * u, t.pts[i - 1][1] + (t.pts[i][1] - t.pts[i - 1][1]) * u];
+}
+
+/** text cut to fit a width (measured as label() draws it), ending in an ellipsis */
+function fit(ctx: CanvasRenderingContext2D, text: string, maxW: number, size: number, ls: number): string {
+  let t = text;
+  while (t.length > 2 && labelWidth(ctx, t, { size, ls }) > maxW) t = t.slice(0, -2) + "…";
+  return t;
+}
+
+/** a creature parameter's value for display */
+function fmtParam(v: number, p: CreatureDef["params"][number]): { value: string; unit: string } {
+  const digits = p.digits ?? (p.max - p.min <= 2 ? 2 : v < 100 && p.log ? 1 : 0);
+  return { value: v.toFixed(digits), unit: p.unit ?? "" };
+}
+
+/**
+ * The creature as a vector drawing, in the language of the human face: the outline in bright blue,
+ * tissue dimmer, airway walls at the simulated width with cross-section rungs lit by sound
+ * pressure, sound sources as rings in slot colours with ripples paced by the pitch, and neon
+ * onomatopoeia floating from the mouth. No parameter readouts on the drawing: they live in the
+ * panel's adjust sheet.
+ */
+export function CreatureView() {
+  const glyph = useRef<{ peak: Record<string, number>; phase: Record<string, number> }>({ peak: {}, phase: {} });
+  const wordsRef = useRef<ReturnType<typeof createCreatureWords> | null>(null);
+  if (!wordsRef.current) wordsRef.current = createCreatureWords();
+  const ref = usePhosphor(({ ctx, w, h, dt }) => {
+    const st = useStore.getState();
+    const def = creatureById(st.creature);
+    if (!def) return;
+    const vis = def.visual;
+    const geo = geometry(def);
+    const live = liveTelemetry(def.id);
+    const tele = live ?? previewTelemetry(def, st.cparams[def.id]);
+    const compact = w < 560;
+    // 跟其他四页一个规矩：剖面是主角、固定占上半屏。介绍、拉丁名、参数读数
+    // 都不在图上堆（介绍在面板、参数在调节弹窗），动物本身放大，
+    // 叫声时气道被声压点亮、发声源出波纹、拟声字从嘴边飘。
+    const top = compact ? 54 : 64, slotH = 0;
+    const vw = vis.view.x1 - vis.view.x0, vh = vis.view.y1 - vis.view.y0;
+    const sc = Math.min((w * 0.86) / vw, ((h - top - slotH) * 0.9) / vh);
+    const ox = w / 2 - ((vis.view.x0 + vis.view.x1) / 2) * sc;
+    const oy = top + (h - top - slotH) / 2 + ((vis.view.y0 + vis.view.y1) / 2) * sc;
+    const S = ([x, y]: P): Pt => [ox + x * sc, oy - y * sc];
+
+    beamPts(ctx, geo.silhouette.map(S), V.blue, 1.7, { hot: true, close: true });
+    for (const part of geo.parts) beamPts(ctx, part.pts.map(S), part.shade > 0.5 ? V.blueMid : V.blueDim, 1, { close: true, alpha: 0.9 });
+
+    // airways: walls at the simulated width (drawn wider than life so narrow tubes stay legible)
+    const exaggerate = vis.tubeScale ?? 1.6;
+    const labels: { text: string; x: number; y: number; color: string }[] = [];
+    for (const tg of geo.tubes) {
+      const data = tele.tubes[tg.tube];
+      if (!data) continue;
+      const n = data.areas.length;
+      const half = (k: number) => Math.sqrt(Math.max(0, data.areas[Math.min(n - 1, k)]) / Math.PI) * exaggerate;
+      const frame = (s: number) => {
+        const a = pointAt(tg, Math.max(0, s - 0.02 * tg.length)), b = pointAt(tg, Math.min(tg.length, s + 0.02 * tg.length));
+        const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+        return { p: pointAt(tg, s), nx: -dy / l, ny: dx / l };
+      };
+      const wallA: Pt[] = [], wallB: Pt[] = [];
+      for (let k = 0; k <= n; k++) {
+        const { p, nx, ny } = frame((k / n) * tg.length);
+        const r = half(k);
+        wallA.push(S([p[0] + nx * r, p[1] + ny * r]));
+        wallB.push(S([p[0] - nx * r, p[1] - ny * r]));
+      }
+      beamPts(ctx, wallA, V.blue, 1.2, { hot: true });
+      beamPts(ctx, wallB, V.blue, 1.2, { hot: true });
+      for (let k = 0; k < n; k++) {
+        const { p, nx, ny } = frame(((k + 0.5) / n) * tg.length);
+        const r = half(k);
+        const lvl = live && st.view.pressure ? Math.pow(pressureLevel(data.rms[k] * 0.6), 0.85) : 0;
+        const [x0, y0] = S([p[0] + nx * r, p[1] + ny * r]), [x1, y1] = S([p[0] - nx * r, p[1] - ny * r]);
+        seg(ctx, x0, y0, x1, y1, live ? heat(lvl) : V.blueDim, 1, { alpha: live ? 0.35 + 0.65 * lvl : 0.6 });
+      }
+      // 手机上气道名不标（大象头部几个标签会挤成一团），只留发声源的名字
+      if (tg.label && tg.inView && !compact) {
+        const m = S(pointAt(tg, tg.length * 0.5));
+        labels.push({ text: tg.label.toUpperCase(), x: m[0] + 12, y: m[1] - 12, color: TEXT.secondary });
+      }
+    }
+
+    // sound sources: a ring sized by the vibration envelope, ripples paced by the pitch
+    const pp = def.params.find((p) => p.role === "pitch");
+    const paramValue = (key: string, dflt: number) => (live ? (live.params[key] ?? dflt) : (st.cparams[def.id]?.[key] ?? dflt));
+    const pitch = pp ? paramValue(pp.key, pp.default) : 200;
+    const rate = 1.2 + 4.8 * Math.max(0, Math.min(1, Math.log(pitch / 10) / Math.log(900)));
+    (vis.sources ?? []).forEach((s, i) => {
+      const color = SLOTS[i % 4];
+      const raw = Math.max(0, Math.min(1, live?.source[s.key] ?? 0));
+      const pk = Math.max(raw, (glyph.current.peak[s.key] ?? 0) * Math.exp(-dt / 0.18));
+      glyph.current.peak[s.key] = pk;
+      const ph = ((glyph.current.phase[s.key] ?? 0) + dt * rate) % 1;
+      glyph.current.phase[s.key] = ph;
+      const [x, y] = S(s.at);
+      const r0 = 3.5 + 6 * pk;
+      if (pk > 0.04) for (let j = 0; j < 3; j++) {
+        const u = (ph + j / 3) % 1;
+        ring(ctx, x, y, r0 + u * 24, color, 1, { alpha: (1 - u) * Math.min(1, pk * 1.3) * 0.8 });
+      }
+      ring(ctx, x, y, r0, color, 1.5, { hot: true });
+      dot(ctx, x, y, 1.8, color);
+      labels.push({ text: s.label.toUpperCase(), x: x + 14, y: y + 18, color });
+    });
+
+    if (st.view.calipers) {
+      // place labels, nudging down past any earlier label they would overlap
+      ctx.font = hfont(LABEL_MIN);
+      const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
+      for (const l of labels) {
+        const tw = ctx.measureText(l.text).width + l.text.length * 1.5;
+        const x = Math.min(w - tw - 6, l.x);
+        let y = l.y;
+        for (let guard = 0; guard < 8; guard++) {
+          const hit = placed.find((r) => x < r.x1 + 4 && x + tw > r.x0 - 4 && y - 11 < r.y1 && y + 2 > r.y0);
+          if (!hit) break;
+          y = hit.y1 + 12;
+        }
+        placed.push({ x0: x, x1: x + tw, y0: y - 11, y1: y + 2 });
+        label(ctx, l.text, x, y, { size: LABEL_MIN, color: l.color, ls: 0.15 });
+      }
+    }
+
+    // 图上只留动物名和它正在干什么一行，不堆拉丁名和参数读数
+    label(ctx, fit(ctx, creatureName(def.id, def.name), w - 32, compact ? 18 : 24, 0.18), 16, compact ? 28 : 34, { size: compact ? 18 : 24, color: TEXT.primary, ls: 0.18 });
+    // 长笛乐句后两声是前端补的，引擎里叫法已结束：乐句没唱完前仍算它在唱
+    const activeCall = live?.call ?? (def.id === "songbird" && flutePhraseActive() ? "flute" : null);
+    const state = live ? (activeCall ? callName(def.id, activeCall, def.calls.find((c) => c.id === activeCall)?.name ?? activeCall) : live.gate > 0.05 ? "持续发声" : "安静") : "还没开始";
+    const pitchText = pp ? (() => { const f = fmtParam(pitch, pp); return `${f.value} ${f.unit}`.trim(); })() : "";
+    if (compact) {
+      label(ctx, `${state}${pitchText ? "   " + pitchText : ""}`, 18, 50, { size: 11, color: V.amber, ls: 0.14 });
+    } else {
+      label(ctx, state, w - 16, 30, { size: 13, color: V.amber, align: "right", ls: 0.16 });
+      if (pitchText) label(ctx, pitchText, w - 16, 50, { size: 11, color: V.amber, align: "right", ls: 0.12 });
+    }
+
+    // 拟声字从嘴边（大象是象鼻尖）飘出来，霓虹色，字跟着声音走
+    const mouthAt = MOUTH[def.id];
+    if (mouthAt) {
+      const [mx, my] = S(mouthAt);
+      wordsRef.current?.(ctx, w, h, dt, def.id, { x: mx, y: my });
+    }
+  });
+  return <canvas ref={ref} className="creature-canvas" aria-label="动物气道图：轮廓、被声压点亮的气道和发声源" role="img" />;
+}

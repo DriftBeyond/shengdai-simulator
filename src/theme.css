@@ -1,0 +1,736 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+/* 声带模拟器：深夜实验室的矢量示波器。黑底、蓝线、琥珀声波，恒为深色——
+   剖面图就是黑底发光线条，浅色会把仪器感毁掉。 */
+:root {
+  color-scheme: dark;
+  --bg: #05090d;
+  --surface: #0b141c;
+  --surface-2: #101e29;
+  --text: #effbff;
+  --dim: #a9dcf8;
+  --quiet: #7cbfe6;
+  --border: #1d3a4d;
+  --accent: #ffb340;
+  --on-accent: #241503;
+  --blue: #4fb6f2;
+  --green: #5be381;
+  --red: #ff5d40;
+  --pink: #ff73cf;
+  --radius: 14px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface-2);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+html, body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+}
+
+button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+  min-height: 2.25rem;
+}
+
+/* ---------- 启动 ---------- */
+.boot {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  padding: 24px;
+}
+.boot-card { text-align: center; display: grid; gap: 14px; justify-items: center; }
+.boot-title { font-size: 28px; font-weight: 700; letter-spacing: 0.08em; color: var(--blue); }
+.boot-text { color: var(--dim); font-size: 15px; line-height: 1.6; max-width: 320px; }
+
+/* ---------- 骨架 ---------- */
+.shell { display: flex; flex-direction: column; height: 100%; background: var(--bg); }
+.topbar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 6px 14px 4px;
+}
+.brand { font-size: 17px; font-weight: 700; letter-spacing: 0.06em; white-space: nowrap; }
+.brand em { font-style: normal; color: var(--blue); }
+.status { font-size: 13px; color: var(--quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.status .warn { color: var(--accent); }
+.status .err { color: var(--red); }
+.topbar .spacer { flex: 1; }
+.volume { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--dim); flex: 1; max-width: 240px; white-space: nowrap; }
+.volume input { flex: 1; min-width: 72px; height: 40px; accent-color: var(--accent); touch-action: pan-y; }
+/* 三条杠小圆按钮：顶栏右上角，点开右侧抽屉（关于与玩法） */
+.menu-btn {
+  width: 44px; height: 44px; min-height: 44px; flex: none; padding: 0;
+  display: grid; place-items: center;
+  border: 1px solid var(--border); background: var(--surface); color: var(--dim);
+  border-radius: 50%;
+}
+.menu-btn:active { background: var(--blue); color: #04121d; }
+
+.hero {
+  position: relative; flex: none;
+  height: min(38dvh, 400px); min-height: 220px;
+  margin: 0 10px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: #000; overflow: hidden;
+}
+/* 人头是主角：各页都给大。唱歌页高度由抽屉档位定（内联样式），说话/嘴打鼓也占小半屏 */
+.hero-compact { height: min(34dvh, 360px); min-height: 220px; }
+/* 玩声带跟唱歌页一个规矩：人头固定占上半屏，高度写死不跳动 */
+.hero-play { height: clamp(200px, 35dvh, 400px); min-height: 200px; }
+/* 动物园跟其他四页一个规矩：剖面固定占上半屏，高度写死不跳动 */
+.hero-creature { height: clamp(200px, 35dvh, 400px); min-height: 200px; }
+/* 唱歌页人头固定占上半屏：高度写死，不随档位/出声状态变 */
+.hero-sing { height: clamp(200px, 35dvh, 400px); min-height: 200px; }
+/* 说话页跟唱歌、玩声带一个规矩：人头固定占上半屏，不跳动 */
+.hero-speak { height: clamp(200px, 35dvh, 400px); min-height: 200px; }
+/* 嘴打鼓页同上：人头固定占上半屏，嘴随鼓点动，看得清；
+   比其他页收一点点，给下半区全部按钮留够一屏的高度 */
+.hero-beat { height: clamp(192px, 33dvh, 400px); min-height: 192px; }
+.hero .anatomy, .hero .creature-wrap { position: absolute; inset: 0; }
+.hero canvas { display: block; width: 100%; height: 100%; }
+.hero-hint {
+  position: absolute; left: 10px; bottom: 8px; z-index: 2;
+  font-size: 13px; color: var(--quiet); pointer-events: none;
+  text-shadow: 0 1px 4px #000;
+}
+/* 剖面图右上角的放大/缩小图标：斜双箭头，手指够得着 */
+.hero-expand-btn {
+  position: absolute; top: 8px; right: 8px; z-index: 3;
+  width: 44px; height: 44px; min-height: 44px; padding: 0;
+  display: grid; place-items: center;
+  border: 1px solid var(--border); border-radius: 12px;
+  background: rgba(11, 20, 28, 0.82); color: var(--dim);
+}
+.hero-expand-btn:active { background: var(--blue); color: #04121d; }
+
+/* 玩声带全屏大拖：头占满屏幕，底部只留呼吸/耳语/复位，拖动锁死不滚页 */
+.play-full {
+  position: fixed; inset: 0; z-index: 50;
+  display: flex; flex-direction: column; background: #000;
+}
+.play-full-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.play-full-stage .anatomy { position: absolute; inset: 0; }
+.play-full-stage canvas { display: block; width: 100%; height: 100%; }
+.play-full-stage .hero-expand-btn { top: calc(8px + env(safe-area-inset-top)); }
+.play-full-bar {
+  flex: none; padding: 10px 14px 12px;
+  border-top: 1px solid var(--border); background: rgba(11, 20, 28, 0.96);
+}
+
+.body-row { display: flex; align-items: center; gap: 8px; padding: 6px 14px 4px; }
+.body-row .lab { font-size: 14px; color: var(--dim); white-space: nowrap; }
+
+.panel-scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.panel { padding: 12px 14px 36px; display: grid; gap: 14px; align-content: start; }
+
+.tabbar {
+  flex: none; display: grid; grid-template-columns: repeat(5, 1fr);
+  border-top: 1px solid var(--border); background: rgba(11, 20, 28, 0.96);
+}
+.tab {
+  border: none; background: none; color: var(--quiet);
+  font-size: 16px; font-weight: 600; padding: 10px 2px 8px; min-height: 54px;
+  display: grid; gap: 1px; justify-items: center;
+}
+.tab .tab-sub { font-size: 11.5px; font-weight: 400; opacity: 0.75; }
+.tab.on { color: var(--accent); box-shadow: inset 0 2px 0 var(--accent); }
+
+/* ---------- 通用控件 ---------- */
+.primary-btn {
+  min-height: 54px; border: none; border-radius: var(--radius);
+  background: var(--accent); color: var(--on-accent);
+  font-size: 19px; font-weight: 700; letter-spacing: 0.06em; padding: 0 22px;
+}
+.primary-btn.playing { background: var(--red); color: #fff; }
+.primary-btn.small { min-height: 44px; font-size: 17px; padding: 0 24px; flex: none; }
+.slim-bar { display: flex; align-items: center; gap: 10px; }
+.slim-bar .spacer { flex: 1; }
+.primary-btn:disabled { opacity: 0.55; }
+.action-row { display: flex; gap: 10px; align-items: stretch; }
+.action-row .primary-btn { flex: 1; }
+.select {
+  min-height: 48px; border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text); font-size: 16px; padding: 0 12px;
+  max-width: 46%;
+}
+.chip {
+  border: 1px solid var(--border); background: var(--surface); color: var(--dim);
+  border-radius: 999px; padding: 6px 14px; font-size: 14.5px; min-height: 44px; white-space: nowrap;
+}
+.chip.on { background: var(--blue); border-color: var(--blue); color: #04121d; font-weight: 700; }
+.chip:disabled { opacity: 0.45; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
+/* 各页调节统一的重置：调节区顶部右侧，琥珀边一眼找得到；宽度钉死，闪「已重置」不挤字 */
+.reset-row { display: flex; align-items: center; gap: 10px; }
+.reset-hint { flex: 1; min-width: 0; margin: 0; }
+.reset-btn {
+  flex: none; min-width: 80px; text-align: center;
+  border-color: var(--accent); color: var(--accent); font-weight: 700;
+}
+.reset-btn:active { background: var(--accent); color: var(--on-accent); }
+
+.seg { display: flex; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 3px; gap: 2px; }
+.seg button {
+  border: none; background: none; color: var(--dim); border-radius: 999px;
+  padding: 6px 16px; font-size: 15.5px; min-height: 44px; white-space: nowrap;
+}
+.seg button.on { background: var(--blue); color: #04121d; font-weight: 700; }
+
+.slider-row { display: grid; grid-template-columns: 86px 1fr 74px; align-items: center; gap: 10px; min-height: 48px; }
+.slider-row .s-lab { font-size: 15px; color: var(--dim); }
+.slider-row .s-val { font-size: 14px; color: var(--text); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.slider-row input[type="range"] { width: 100%; height: 44px; accent-color: var(--accent); margin: 0; touch-action: pan-y; }
+
+.fold { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.fold > summary {
+  list-style: none; cursor: pointer; padding: 12px 14px; font-size: 15px; font-weight: 600; color: var(--dim);
+  display: flex; justify-content: space-between; align-items: center; min-height: 48px;
+}
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after { content: "▸"; color: var(--quiet); }
+.fold[open] > summary::after { content: "▾"; }
+.fold-body { padding: 2px 14px 12px; display: grid; gap: 2px; }
+
+.section-title { font-size: 14px; color: var(--quiet); letter-spacing: 0.08em; margin-bottom: -6px; }
+.hint-text { font-size: 13.5px; color: var(--quiet); line-height: 1.6; }
+textarea.words {
+  width: 100%; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); color: var(--text); font-size: 17px; line-height: 1.5;
+  padding: 10px 14px; resize: vertical; min-height: 62px; font-family: inherit; flex: none;
+}
+textarea.words:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
+
+/* ---------- 唱歌：固定分屏 ---------- */
+/* 下面功能区框固定不动，歌词/钢琴/调试原地换内容；只有调试档内部可滚 */
+.sing-panel {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  margin: 2px 10px 0; padding: 10px 12px 12px;
+  background: linear-gradient(var(--surface-2), var(--surface) 34%);
+  border: 1px solid var(--border); border-bottom: none;
+  border-radius: 18px 18px 0 0;
+}
+.sing-bar { flex: none; display: flex; align-items: center; gap: 8px; }
+.sing-bar .spacer { flex: 1; }
+.sing-tabs button { padding: 6px 13px; }
+.sing-page {
+  flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px;
+  padding-top: 10px; overflow: hidden;
+  animation: sing-fade 0.18s ease;
+}
+@keyframes sing-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .sing-page { animation: none; }
+  .ktv-syl { transition: none; }
+}
+.sing-row { flex: none; display: flex; gap: 8px; align-items: stretch; }
+.sing-select { flex: 1; min-width: 0; max-width: none; min-height: 44px; font-size: 15px; }
+/* 选歌按钮：长得像原来的下拉，但点开是自己的深色弹窗，不弹系统大白框 */
+.tune-btn {
+  flex: 1; min-width: 0; min-height: 48px;
+  display: flex; align-items: center; gap: 6px;
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface-2); color: var(--text); font-size: 15px; padding: 0 12px;
+  text-align: left;
+}
+.tune-btn-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tune-btn-arrow { flex: none; color: var(--quiet); font-size: 13px; }
+.tune-btn:active { background: var(--blue); color: #04121d; }
+.tune-btn:active .tune-btn-arrow { color: #04121d; }
+/* 选歌弹窗：底部小窗，两列紧凑排，一屏看全，不占满屏幕 */
+.picker-sheet { max-height: 78dvh; gap: 12px; }
+.picker-group { display: grid; gap: 7px; }
+.picker-title { margin: 0; font-size: 14px; font-weight: 700; color: var(--dim); letter-spacing: 0.06em; }
+.picker-title span { margin-left: 8px; font-weight: 400; color: var(--quiet); letter-spacing: 0; }
+.picker-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.picker-item {
+  min-height: 48px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--surface-2); color: var(--text); font-size: 15px; padding: 6px 10px;
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; text-align: left;
+}
+.picker-item:active { background: var(--blue); color: #04121d; }
+.picker-item.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 700; }
+.picker-now { flex: none; font-size: 12px; font-weight: 700; color: var(--on-accent); background: var(--accent); border-radius: 999px; padding: 2px 8px; }
+.sing-page textarea.sing-edit { flex: 1; min-height: 0; resize: none; }
+.link-btn {
+  border: none; background: none; color: var(--blue); font-size: 14px;
+  padding: 8px 6px; min-height: 40px; text-decoration: underline;
+}
+
+/* KTV 提词：当前行大字逐字高亮，下一行小字预告。
+   三行+进度+提示的总高必须塞进功能区：字号行高间距都收着，
+   每行 flex:none 禁止被压扁——压扁会把字上下切掉只剩半截（实机踩过）。 */
+.ktv {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 5px; text-align: center;
+  padding: 2px; overflow: hidden;
+}
+.ktv-line {
+  flex: none;
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline;
+  margin: 0; max-width: 100%;
+}
+.ktv-now { font-size: clamp(22px, 6vw, 29px); font-weight: 700; line-height: 1.3; }
+.ktv-next { font-size: 16px; line-height: 1.35; color: var(--quiet); }
+.ktv-next2 { font-size: 13.5px; line-height: 1.35; color: var(--quiet); opacity: 0.62; }
+.ktv-end { font-size: 15px; opacity: 0.7; }
+.ktv-hint {
+  flex: none; font-size: 19px; font-weight: 600; line-height: 1.5;
+  min-height: 30px; color: var(--dim);
+}
+.ktv-syl {
+  flex: none;
+  border: none; background: none; color: inherit; font: inherit; line-height: inherit;
+  padding: 2px; min-height: 0; border-radius: 8px;
+  transition: color 0.15s ease, text-shadow 0.15s ease;
+}
+.ktv-syl.word-end { margin-right: 0.32em; }
+.ktv-syl.sung { color: var(--quiet); opacity: 0.55; }
+.ktv-syl.now { color: var(--green); text-shadow: 0 0 14px rgba(91, 227, 129, 0.65); }
+.ktv-syl.next { color: var(--accent); box-shadow: inset 0 -3px 0 var(--accent); }
+/* 钢琴档不要黄色：按琴块游标逐字走，黄色字+下划线来回蹦（歌词行被挤时只露一条黄弧）。
+   钢琴档的歌词行只作陪衬，下一个字不标黄；歌词档的黄色提示照旧。 */
+.ktv-hint .ktv-syl.next { color: inherit; box-shadow: none; }
+.ktv-meta { flex: none; font-size: 13px; line-height: 1.4; color: var(--quiet); margin: 0; }
+/* 整首进度条：唱到哪一行一眼看清 */
+.ktv-progress {
+  flex: none; width: min(320px, 82%); height: 6px; border-radius: 999px;
+  background: var(--surface-2); border: 1px solid var(--border); overflow: hidden;
+}
+.ktv-progress i { display: block; height: 100%; background: var(--accent); border-radius: 999px; transition: width 0.3s ease; }
+@media (prefers-reduced-motion: reduce) { .ktv-progress i { transition: none; } }
+/* 矮屏再收一档，三行提词照样完整显示、不切边 */
+@media (max-height: 700px) {
+  .ktv { gap: 3px; }
+  .ktv-now { font-size: clamp(19px, 5.4vw, 24px); }
+  .ktv-next { font-size: 14px; }
+  .ktv-next2 { font-size: 12px; }
+  .ktv-meta { font-size: 12px; }
+}
+/* 底部提示位：新手提示和状态提醒常驻这一格，内容换、位置不跳 */
+.ktv-tip {
+  flex: none; margin: 0; max-width: 100%;
+  font-size: 12.5px; line-height: 1.45; color: var(--dim); white-space: nowrap;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); padding: 4px 12px;
+}
+/* 唱歌钢琴档上下居中，不贴顶留一大块空 */
+.sing-keys-page {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  justify-content: center; gap: 14px;
+}
+.sing-keys-hint { text-align: center; margin: 0; }
+
+/* 调试档：短滑杆两列排，数字对齐，不拉长 */
+.sing-debug { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 12px; align-content: start; }
+.slider-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
+.slider-cell { display: grid; gap: 0; min-width: 0; }
+.slider-cell .s-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+.slider-cell .s-lab { font-size: 14.5px; color: var(--dim); white-space: nowrap; }
+.slider-cell .s-val { font-size: 13.5px; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.slider-cell input[type="range"] { width: 100%; height: 38px; accent-color: var(--accent); margin: 0; touch-action: pan-y; }
+
+/* ---------- 玩声带：固定分屏三档（框和唱歌页共用 .sing-panel） ---------- */
+.play-bar-hint { font-size: 13.5px; color: var(--quiet); white-space: nowrap; }
+.play-hint { flex: none; margin: 0; }
+/* 元音垫占满功能区，拖起来手指有地方走 */
+.play-vowel { flex: 1; min-height: 0; display: flex; }
+.play-vowel .vowel-map { flex: 1; height: 100%; min-height: 0; }
+/* 钢琴档上下居中，不贴顶留一大块空 */
+.play-keys { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 12px; }
+/* 呼吸发声 / 耳语 / 复位常驻底部，哪个档都够得着 */
+.play-quick { flex: none; padding-top: 10px; }
+.play-quick .primary-btn { min-height: 50px; font-size: 17px; }
+/* 调节档读数：一格一个数，数字对齐不跳 */
+.play-readouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.readout {
+  border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
+  padding: 7px 10px; display: grid; gap: 1px; min-width: 0;
+}
+.readout span { font-size: 13px; color: var(--quiet); white-space: nowrap; }
+.readout b { font-size: 16px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ---------- 大钢琴块 ---------- */
+.keys-wrap { display: grid; gap: 8px; }
+.keys-octave-row { display: flex; gap: 8px; align-items: stretch; }
+.octave-btn {
+  flex: 1; min-height: 56px; border: 1px solid var(--border); border-radius: 14px;
+  background: var(--surface-2); color: var(--text); font-size: 17px; font-weight: 700; padding: 6px;
+}
+.octave-btn:active { background: var(--blue); color: #04121d; }
+.octave-btn:disabled { opacity: 0.35; }
+.keys-range {
+  flex: none; display: grid; place-items: center; min-width: 92px;
+  color: var(--quiet); font-size: 15px; font-variant-numeric: tabular-nums;
+}
+/* 大钢琴块：黑块一排、白块一排，各点各的，不叠不抢 */
+.keys { display: grid; gap: 6px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.black-row { position: relative; height: 96px; }
+.key.black {
+  position: absolute; top: 0; width: min(56px, 13%); height: 100%; transform: translateX(-50%);
+  border: 1px solid #000; border-radius: 14px; background: linear-gradient(#2a4258, #060d14);
+  padding: 0 0 8px; min-height: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 1px;
+}
+.key.black .key-sol { font-size: 16px; font-weight: 800; color: #eaf6ff; line-height: 1.15; }
+.key.black .key-name { font-size: 12px; font-weight: 600; color: #b9d9ec; font-variant-numeric: tabular-nums; }
+.key.black.down { background: var(--accent); }
+.key.black.down .key-sol, .key.black.down .key-name { color: var(--on-accent); }
+.white-row { display: flex; height: 168px; gap: 5px; }
+.key.white {
+  flex: 1; border: 1px solid #2a4a5f; border-radius: 14px;
+  background: linear-gradient(#f4fafd, #a9cde0); padding: 0 0 14px; min-height: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px;
+  color: #12344a;
+}
+.key.white .key-sol { font-size: 27px; font-weight: 800; line-height: 1.1; }
+.key.white .key-name { font-size: 13px; font-weight: 600; color: #40657c; font-variant-numeric: tabular-nums; }
+.key.white.down { background: var(--accent); color: var(--on-accent); }
+.key.white.down .key-name { color: var(--on-accent); }
+/* 唱歌页钢琴收短：够手指点就行，不占满功能区 */
+.keys-compact .octave-btn { min-height: 44px; font-size: 15px; }
+.keys-compact .black-row { height: 58px; }
+.keys-compact .white-row { height: 106px; }
+.keys-compact .key.black { border-radius: 11px; padding-bottom: 6px; }
+.keys-compact .key.black .key-sol { font-size: 14px; }
+.keys-compact .key.black .key-name { font-size: 11px; }
+.keys-compact .key.white { border-radius: 11px; padding-bottom: 9px; }
+.keys-compact .key.white .key-sol { font-size: 23px; }
+.keys-compact .key.white .key-name { font-size: 12px; }
+
+/* ---------- 元音垫 ---------- */
+.vowel-map {
+  width: 100%; height: 190px; display: block;
+  border: 1px solid var(--border); border-radius: var(--radius); background: #000;
+}
+
+/* ---------- 说话：固定分屏三档（框和唱歌页共用 .sing-panel） ---------- */
+/* 输入档：就一个大文本框占满，下面一行读音；示例收进弹窗不占地方 */
+.speak-panel .sing-page { gap: 8px; }
+textarea.speak-text { flex: 1; min-height: 48px; resize: none; font-size: 18px; line-height: 1.6; }
+/* 示例按钮单独成框，跟左边的档位组分开，一眼分清 */
+.examples-btn {
+  flex: none; min-height: 44px; padding: 5px 18px;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); color: var(--dim); font-size: 15px; font-weight: 600;
+}
+.examples-btn:active { background: var(--blue); color: #04121d; }
+/* 示例弹窗：底部升起的小窗，整句列全，点一句填入自动关 */
+.examples-backdrop {
+  position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, 0.66);
+  display: grid; place-items: end center;
+}
+.examples-sheet {
+  width: 100%; max-width: 560px; max-height: 86dvh; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--border); border-bottom: none;
+  border-radius: 20px 20px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  display: grid; gap: 8px; align-content: start;
+}
+.examples-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.examples-head h2 { font-size: 18px; color: var(--text); margin: 0; }
+.speak-example {
+  border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2);
+  color: var(--dim); font-size: 15px; line-height: 1.5; text-align: left;
+  padding: 10px 14px; min-height: 48px;
+}
+.speak-example:active { background: var(--blue); color: #04121d; }
+.speak-example.on { border-color: var(--accent); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
+/* 读音行：汉字拼音、英文原样。预留一行高，打字时文本框不跳；长了内部滚 */
+.speak-trans {
+  flex: none; margin: 0; min-height: 21px; max-height: 42px; overflow-y: auto;
+  font-size: 14px; line-height: 1.5; color: var(--green);
+}
+/* 说停和语速常驻底部，哪个档都够得着 */
+.speak-quick { flex: none; display: flex; align-items: center; gap: 8px; padding-top: 10px; }
+/* 说按钮收窄一点，给语速滑杆和重置按钮留地方，滑杆别被挤成一小截 */
+.speak-quick .primary-btn { flex: none; width: 76px; min-height: 50px; font-size: 18px; padding: 0 12px; }
+.speak-quick .reset-btn { min-width: 76px; padding: 6px 10px; }
+.rate { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.rate span { font-size: 14px; color: var(--dim); white-space: nowrap; }
+.rate input[type="range"] { flex: 1; min-width: 60px; height: 44px; accent-color: var(--accent); margin: 0; touch-action: pan-y; }
+.rate b { font-size: 14px; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 46px; text-align: right; }
+/* 韵母 / 声母格子：六列排整齐，拼音大字、汉字小字，内部可滚 */
+.pinyin-scroll {
+  flex: 1; min-height: 0; overflow-y: auto;
+  display: grid; gap: 12px; align-content: start; padding-right: 2px;
+}
+.pinyin-group { display: grid; gap: 7px; }
+.pinyin-group .section-title { margin-bottom: 0; }
+.pinyin-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.pinyin-cell {
+  min-height: 56px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--surface-2); color: var(--text); padding: 6px 2px;
+  display: grid; place-items: center; align-content: center; gap: 1px;
+}
+.pinyin-cell b { font-size: 19px; font-weight: 700; line-height: 1.15; }
+.pinyin-cell span { font-size: 13px; color: var(--quiet); line-height: 1.2; }
+.pinyin-cell:active { background: var(--blue); color: #04121d; }
+.pinyin-cell:active span { color: #04121d; }
+.pinyin-cell.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.pinyin-cell.on span { color: var(--on-accent); }
+@media (max-width: 380px) {
+  .pinyin-cell b { font-size: 17px; }
+  .speak-quick .primary-btn { width: 72px; }
+}
+
+/* ---------- 嘴打鼓：固定分屏（框和唱歌页共用 .sing-panel） ---------- */
+/* 下半个屏幕一屏装下全部：预设、打鼓垫、节拍格子、速度、撤销清空，
+   紧凑排满、整页锁死，手指怎么拖都不上下滑动 */
+.beat-panel { overflow: hidden; padding: 8px 10px 10px; }
+.beat-bar { gap: 6px; }
+.beat-bar .examples-btn { padding: 5px 12px; font-size: 14.5px; min-height: 44px; }
+.beat-bar .primary-btn.small { padding: 0 16px; font-size: 16px; min-height: 44px; }
+.beat-preset-btn { min-height: 44px; }
+.beat-preset-lab { flex: none; font-size: 13.5px; color: var(--quiet); }
+.picker-bpm { margin-left: 7px; font-size: 12px; font-weight: 400; color: var(--quiet); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.picker-item > span:first-child { white-space: nowrap; }
+.beat-page {
+  flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 7px;
+  padding-top: 8px; overflow: hidden;
+}
+.beat-hint { flex: none; margin: 0; font-size: 13px; line-height: 1.35; }
+/* 打鼓垫：五列两行大按钮，中文名为主、拟声字为辅，手指点得准；
+   拖动锁死，手指在垫子上滑页面纹丝不动 */
+.pads {
+  flex: 1.15 1 0; min-height: 80px;
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: minmax(38px, 1fr); gap: 6px;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none;
+}
+.pad {
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
+  color: var(--text); padding: 6px 2px; min-height: 0;
+  display: grid; gap: 1px; place-items: center; align-content: center;
+}
+.pad .pad-name { font-size: 15px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+.pad .pad-ono { font-size: 13px; color: var(--quiet); line-height: 1.2; }
+/* 选中编排的声音：蓝框标明，点格子放的就是它 */
+.pad.sel { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+.pad.sel .pad-ono { color: var(--blue); }
+/* 正在响：整块变琥珀，跟琴块按下同色 */
+.pad.lit { background: var(--accent); border-color: var(--accent); }
+.pad.lit .pad-name, .pad.lit .pad-ono { color: var(--on-accent); }
+/* 节拍格子：八格一行、两行，格子里写拟声字；同样锁死拖动，只认点选 */
+.seq-steps {
+  flex: 1 1 0; min-height: 72px;
+  display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-auto-rows: minmax(34px, 1fr); gap: 5px;
+  touch-action: none;
+}
+.seq-cell {
+  border: 1px solid var(--border); border-radius: 10px; background: var(--surface);
+  color: var(--quiet); min-height: 0; font-size: 17px; font-weight: 600; padding: 2px;
+}
+.seq-cell.downbeat { border-color: #33566e; }
+/* 放了别的声音：淡一档，跟当前选中的分清 */
+.seq-cell.filled { background: var(--surface-2); color: var(--dim); }
+.seq-cell.on { background: var(--blue); border-color: var(--blue); color: #04121d; font-weight: 700; }
+.seq-cell.now { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* 速度挨着格子常驻底部，撤销、清空在它右边 */
+.beat-quick { flex: none; display: flex; align-items: center; gap: 8px; padding-top: 8px; }
+.beat-tempo { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.beat-tempo span { font-size: 14px; color: var(--dim); white-space: nowrap; }
+.beat-tempo input[type="range"] { flex: 1; min-width: 50px; height: 40px; accent-color: var(--accent); margin: 0; touch-action: pan-y; }
+.beat-tempo b { font-size: 14px; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 清空第一下变红确认，防误触 */
+.chip.danger { background: var(--red); border-color: var(--red); color: #fff; font-weight: 700; }
+@media (max-width: 380px) {
+  .pad .pad-name { font-size: 14px; }
+  .beat-bar .examples-btn { padding: 5px 10px; }
+  .beat-bar .primary-btn.small { padding: 0 13px; }
+}
+
+/* ---------- 动物园：固定分屏（框和唱歌页共用 .sing-panel） ---------- */
+/* 下半个屏幕一屏装下全部：叫法 / 钢琴 / 调节三档原地换内容，
+   换动物收进右上角小按钮的纯文字小窗，紧凑排满、整页锁死不上下滑动 */
+.zoo-panel { overflow: hidden; padding: 8px 10px 10px; }
+.zoo-bar { gap: 6px; }
+.zoo-bar .sing-tabs button { padding: 5px 14px; }
+/* 选动物小按钮：写当前动物名，点开纯文字小窗，不摆线条图格子 */
+.zoo-animal-btn {
+  padding: 5px 14px; min-height: 44px; color: var(--text); font-weight: 700;
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.zoo-animal-arrow { color: var(--quiet); font-size: 13px; }
+.zoo-animal-btn:active .zoo-animal-arrow { color: #04121d; }
+.zoo-page { gap: 8px; padding-top: 8px; }
+.zoo-hint { flex: none; margin: 0; font-size: 13px; line-height: 1.4; }
+/* 叫法格子：两列大格子占满功能区，叫法名为主、拟声字加说明完整露出不切字；
+   拖动锁死，长按连叫时页面纹丝不动 */
+.zoo-calls {
+  flex: 1; min-height: 0;
+  display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(58px, 1fr); gap: 7px;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none;
+}
+.zoo-call {
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2);
+  color: var(--text); padding: 8px 12px; min-height: 0; text-align: left;
+  display: grid; gap: 3px; align-content: center; overflow: hidden;
+}
+.zoo-call-name { font-size: 18px; font-weight: 700; line-height: 1.3; }
+.zoo-call-sub {
+  font-size: 13px; color: var(--quiet); line-height: 1.45;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+/* 选中的叫法：蓝框标明 */
+.zoo-call.sel { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+/* 正在叫：整块变红、字变「停」，跟唱停按钮同色，一点就停 */
+.zoo-call.sounding { background: var(--red); border-color: var(--red); }
+.zoo-call.sounding .zoo-call-name, .zoo-call.sounding .zoo-call-sub { color: #fff; }
+.zoo-call-note { border-style: dashed; background: none; }
+.zoo-blurb {
+  flex: none; margin: 0; font-size: 13.5px; color: var(--quiet); line-height: 1.5;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+/* 钢琴档：跟唱歌/玩声带一样是功能区一档，上下居中不贴顶 */
+.zoo-keys {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  justify-content: center; gap: 12px;
+}
+.zoo-keys .chip-row { flex: none; }
+.zoo-keys .zoo-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.zoo-keys .chip { min-height: 40px; padding: 5px 12px; font-size: 14px; }
+/* 动物园钢琴档琴块再收短：提示、叫法签、琴块一屏装下，上下不切 */
+.zoo-keys .keys-compact .octave-btn { min-height: 38px; }
+.zoo-keys .keys-compact .black-row { height: 46px; }
+.zoo-keys .keys-compact .white-row { height: 84px; }
+/* 调节档：滑杆再收短一点，一屏装下；实在装不下也只在档内滚，框不动 */
+.zoo-debug { gap: 10px; }
+.zoo-debug .slider-cell input[type="range"] { height: 32px; }
+.zoo-debug .slider-cell .s-lab { font-size: 13.5px; }
+/* 持续送气 / 停叫常驻底部，哪个档都够得着 */
+.zoo-quick { flex: none; display: flex; align-items: center; gap: 8px; padding-top: 8px; }
+.zoo-quick .primary-btn.small { min-height: 46px; }
+.zoo-quick .chip { min-height: 46px; padding: 5px 16px; }
+.zoo-quick-hint { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 选动物小窗：纯文字两列，动物名加拟声字，右边写第一个叫法 */
+.zoo-picker { gap: 10px; }
+.zoo-picker-item { min-height: 52px; }
+.zoo-picker-name { display: inline-flex; align-items: baseline; gap: 7px; white-space: nowrap; }
+.zoo-picker-name b { font-size: 17px; }
+.zoo-picker-ono { font-size: 13px; color: var(--quiet); }
+.zoo-picker-item:active .zoo-picker-ono, .zoo-picker-item:active .zoo-picker-first { color: #04121d; }
+.zoo-picker-first { flex: none; font-size: 13px; color: var(--quiet); white-space: nowrap; }
+@media (max-width: 380px) {
+  .zoo-call-name { font-size: 16.5px; }
+  .zoo-bar .sing-tabs button { padding: 5px 11px; }
+  .zoo-animal-btn { padding: 5px 11px; }
+}
+/* 矮屏：介绍先让位，按钮一格不缩，一屏装下不滑动 */
+@media (max-height: 700px) {
+  .zoo-blurb { display: none; }
+}
+
+/* ---------- 大编辑窗（改歌词 / 输入说话） ---------- */
+/* 贴着可视区走：高度由 JS 按 visualViewport 给，键盘弹起时整窗缩到键盘上方，
+   文本框永远完整露着，不再被压成一条缝 */
+.edit-backdrop {
+  position: fixed; left: 0; right: 0; top: 0; height: 100dvh; z-index: 45;
+  background: rgba(0, 0, 0, 0.72);
+  padding: calc(10px + env(safe-area-inset-top)) 10px 10px;
+  display: flex;
+}
+.edit-sheet {
+  flex: 1; min-height: 0; width: 100%; max-width: 640px; margin: 0 auto;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
+  padding: 14px; display: flex; flex-direction: column; gap: 10px;
+  animation: sing-fade 0.18s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .edit-sheet { animation: none; }
+}
+.edit-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.edit-head h2 { font-size: 18px; color: var(--text); margin: 0; }
+.edit-done { min-width: 92px; }
+textarea.edit-text {
+  flex: 1; min-height: 0; resize: none;
+  font-size: 19px; line-height: 1.75; padding: 14px 16px;
+  background: var(--surface-2);
+}
+.edit-foot {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.edit-foot .hint-text { margin: 0; min-width: 0; }
+.edit-foot .chip { flex: none; }
+
+/* ---------- 三条杠菜单抽屉 ---------- */
+/* 右侧滑出占约八成屏，背景压暗，点空白关；条目点开在抽屉内展开 */
+.drawer-backdrop {
+  position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.66);
+  display: flex; justify-content: flex-end;
+  animation: sing-fade 0.18s ease;
+}
+.menu-drawer {
+  width: min(82vw, 380px); height: 100%; overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--surface); border-left: 1px solid var(--border);
+  padding: calc(16px + env(safe-area-inset-top)) 18px calc(20px + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column;
+  animation: drawer-in 0.22s ease;
+}
+@keyframes drawer-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .drawer-backdrop, .menu-drawer, .menu-item-body { animation: none; }
+  .menu-chevron { transition: none; }
+}
+.drawer-head { display: flex; align-items: flex-start; gap: 10px; padding-bottom: 14px; }
+.drawer-head-text { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.drawer-head h2 { font-size: 22px; color: var(--text); margin: 0; letter-spacing: 0.04em; }
+.drawer-sign { margin: 0; font-size: 14.5px; font-weight: 600; color: var(--accent); }
+.drawer-sub { margin: 0; font-size: 13px; color: var(--quiet); }
+.drawer-close {
+  flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0;
+  display: grid; place-items: center;
+  border: 1px solid var(--border); border-radius: 50%;
+  background: var(--surface-2); color: var(--dim); font-size: 22px; line-height: 1;
+}
+.drawer-close:active { background: var(--blue); color: #04121d; }
+.menu-list { display: flex; flex-direction: column; }
+.menu-item { border-top: 1px solid var(--border); }
+.menu-item:last-child { border-bottom: 1px solid var(--border); }
+/* 条目大字好点：一行一条，整行都是按钮 */
+.menu-item-btn {
+  width: 100%; min-height: 56px; padding: 12px 4px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  border: none; background: none; color: var(--text);
+  font-size: 17px; font-weight: 600; text-align: left;
+}
+.menu-item-btn:active { color: var(--blue); }
+.menu-chevron { flex: none; color: var(--quiet); font-size: 15px; transition: transform 0.18s ease; }
+.menu-chevron.open { transform: rotate(90deg); color: var(--accent); }
+.menu-item-body {
+  padding: 0 4px 16px; font-size: 14.5px; line-height: 1.75; color: var(--dim);
+  animation: sing-fade 0.18s ease;
+}
+.menu-item-body p { margin: 0; }
+.menu-item-body p + p { margin-top: 10px; }
+.menu-item-body a { color: var(--blue); overflow-wrap: anywhere; }
+
+@media (max-width: 430px) {
+  .topbar { gap: 7px; padding-left: 10px; padding-right: 10px; }
+}
+
+@media (min-width: 720px) {
+  .hero { height: min(440px, 42dvh); max-height: none; }
+  .hero-compact { height: min(370px, 38dvh); }
+  .sing-panel { max-width: 660px; margin-left: auto; margin-right: auto; width: calc(100% - 20px); }
+  /* 人头随屏高收缩：桌面矮窗口也不能把功能区挤出屏、歌词被裁 */
+  .hero-sing, .hero-play, .hero-speak, .hero-beat, .hero-creature { height: min(400px, 37dvh); }
+  .panel { max-width: 680px; margin: 0 auto; width: 100%; }
+  .topbar, .body-row { max-width: 680px; margin: 0 auto; width: 100%; }
+  .hero { max-width: 680px; margin: 0 auto; width: calc(100% - 20px); }
+}
+
+@media (max-height: 760px) {
+  .hero-sing, .hero-play, .hero-speak, .hero-creature { height: clamp(180px, 32dvh, 400px); min-height: 180px; }
+  .hero-beat { height: clamp(176px, 30dvh, 400px); min-height: 176px; }
+  .ktv { gap: 5px; }
+  .ktv-now { font-size: clamp(24px, 6.8vw, 30px); }
+  .ktv-next { font-size: 16px; }
+  .ktv-next2 { display: none; }
+  .ktv-tip { padding: 4px 12px; }
+}
