@@ -29,14 +29,15 @@ npm run dev
 npm run build
 ```
 
-产物在 `dist/`，任意静态服务器或本地打开均可（需通过 http 访问，AudioWorklet 要求安全上下文，localhost 可以）。
+产物在 `dist/`，用任意静态服务器通过 http 访问（AudioWorklet 要求安全上下文，localhost 可以；不要直接双击 `dist/index.html` 以 file:// 打开）。
 
 ## 署名与来源
 
 - 核心引擎基于 **CHIMERA**，作者 **Jameson Hodge**，原项目：https://github.com/jamesondh/chimera-vocal-synth ，MIT License。本项目为非官方中文移植，与原作者无隶属关系。
 - 中文界面、手机布局、中文歌曲、声母韵母校准：**漂泊非人事**（GitHub: DriftBeyond）。
-- 数据来源：普通话拼音数据 mozillazg/pinyin-data；英文发音词典 CMU Pronouncing Dictionary。各自许可证随源码保留。
-- 内置中文歌曲为传统民歌与儿歌。
+- 数据来源：普通话拼音数据 mozillazg/pinyin-data；英文发音词典 CMU Pronouncing Dictionary。各自许可证随源码保留（见 [CMUDICT-LICENSE.txt](CMUDICT-LICENSE.txt) 与 [MANDARIN-PINYIN-LICENSE.txt](MANDARIN-PINYIN-LICENSE.txt)）。
+- 内置中文歌曲多为传统民歌与儿歌；《虫儿飞》为现代儿歌（1998 年电影《风云雄霸天下》插曲），词曲版权归原作者，本项目仅作非商业演示收录。
+- 引擎说明：`src/assets/chimera.wasm` 是上游 CHIMERA 的 Rust 引擎编译产物，本仓库不含 Rust 源码。引擎源码与重建方法见上游仓库 https://github.com/jamesondh/chimera-vocal-synth （需要 Rust wasm 目标，构建后替换该文件即可）。
 
 ## 许可证
 
