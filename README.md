@@ -22,6 +22,19 @@ CHIMERA vocal synthesizer Chinese localization — unofficial Chinese mobile por
 
 特色：男声/女声/童声三嗓音、嘴边霓虹飘字（字跟声音走）、一屏固定布局不上下滚、设置本地存档。
 
+## 界面截图
+
+电脑桌面版（纯翻译原版大界面）：
+
+![电脑桌面版](docs/screenshots/desktop.png)
+
+手机版（唱歌 / 说话 / 嘴打鼓 / 动物园）：
+
+![手机版唱歌](docs/screenshots/mobile-sing.jpg)
+![手机版说话](docs/screenshots/mobile-speak.jpg)
+![手机版嘴打鼓](docs/screenshots/mobile-beatbox.jpg)
+![手机版动物园](docs/screenshots/mobile-bestiary.jpg)
+
 ## 本地运行
 
 需要 Node.js 18+（推荐 20+）。
