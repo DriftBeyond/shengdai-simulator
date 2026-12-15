@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "description": "声带模拟器 — CHIMERA 非官方中文手机版",
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",

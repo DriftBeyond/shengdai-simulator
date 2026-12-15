@@ -1,5 +1,7 @@
 # 声带模拟器
 
+**在线演示：https://driftbeyond.github.io/shengdai-simulator/** （点开就能玩，不用下载安装）
+
 ![图标](icon.png)
 
 **CHIMERA 非官方中文手机版。** 物理模拟肺、声带、舌头和气道发声——不是录音，不是 AI 合成，是真的一条模拟声道在振动。纯中文界面，手机触摸优先，完全本地运行，不联网、不收集数据。
@@ -16,7 +18,7 @@
 
 ## 本地运行
 
-需要 Node.js 或 Bun。
+需要 Node.js 18+（推荐 20+）。
 
 ```bash
 npm install
