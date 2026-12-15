@@ -2,13 +2,15 @@
 
 CHIMERA vocal synthesizer Chinese localization — unofficial Chinese mobile port with Mandarin singing and vocal tract simulation.
 
-**在线演示：https://driftbeyond.github.io/shengdai-simulator/** （点开就能玩，不用下载安装）
+**在线演示（手机版）：https://driftbeyond.github.io/shengdai-simulator/** （点开就能玩，不用下载安装）
+
+**在线演示（电脑桌面版）：https://driftbeyond.github.io/shengdai-simulator/desktop/** （原版桌面大界面纯翻译中文，含 3D/双人/频谱/MIDI）
 
 关键词：chimera · vocal-synth · chinese · mandarin · 汉化 · 中文版 · 声带模拟器
 
 ![图标](icon.png)
 
-**CHIMERA 非官方中文手机版。** 物理模拟肺、声带、舌头和气道发声——不是录音，不是 AI 合成，是真的一条模拟声道在振动。纯中文界面，手机触摸优先，完全本地运行，不联网、不收集数据。
+**CHIMERA 非官方中文版：手机版 + 电脑桌面版。** 手机版源码在本仓库根目录，安卓 APK 在 Releases；电脑桌面版源码在 [`desktop/`](desktop/) 文件夹，是原版桌面界面纯翻译（布局功能不动，只换中文），在线链接见上。 物理模拟肺、声带、舌头和气道发声——不是录音，不是 AI 合成，是真的一条模拟声道在振动。纯中文界面，手机触摸优先，完全本地运行，不联网、不收集数据。
 
 ## 五个玩法
 
@@ -29,7 +31,7 @@ npm install
 npm run dev
 ```
 
-浏览器打开终端给出的地址即可。构建静态版：
+浏览器打开终端给出的地址即可（手机版）。桌面版开发：`npm run dev:desktop`。构建静态版（手机版在 `dist/` 根、桌面版在 `dist/desktop/`）：
 
 ```bash
 npm run build
@@ -40,7 +42,7 @@ npm run build
 ## 署名与来源
 
 - 核心引擎基于 **CHIMERA**，作者 **Jameson Hodge**，原项目：https://github.com/jamesondh/chimera-vocal-synth ，MIT License。本项目为非官方中文移植，与原作者无隶属关系。
-- 中文界面、手机布局、中文歌曲、声母韵母校准：**漂泊非人事**（GitHub: DriftBeyond）。
+- 中文界面、手机布局、桌面版纯翻译、中文歌曲、声母韵母校准：**漂泊非人事**（GitHub: DriftBeyond）。
 - 数据来源：普通话拼音数据 mozillazg/pinyin-data；英文发音词典 CMU Pronouncing Dictionary。各自许可证随源码保留（见 [CMUDICT-LICENSE.txt](CMUDICT-LICENSE.txt) 与 [MANDARIN-PINYIN-LICENSE.txt](MANDARIN-PINYIN-LICENSE.txt)）。
 - 内置中文歌曲多为传统民歌与儿歌；《虫儿飞》为现代儿歌（1998 年电影《风云雄霸天下》插曲），词曲版权归原作者，本项目仅作非商业演示收录。
 - 引擎说明：`src/assets/chimera.wasm` 是上游 CHIMERA 的 Rust 引擎编译产物，本仓库不含 Rust 源码。引擎源码与重建方法见上游仓库 https://github.com/jamesondh/chimera-vocal-synth （需要 Rust wasm 目标，构建后替换该文件即可）。
