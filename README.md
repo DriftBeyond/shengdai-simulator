@@ -26,14 +26,14 @@ CHIMERA vocal synthesizer Chinese localization — unofficial Chinese mobile por
 
 电脑桌面版（纯翻译原版大界面）：
 
-![电脑桌面版](docs/screenshots/desktop.png)
+![电脑桌面版](docs/screenshots/%E6%A1%8C%E9%9D%A2%E6%88%AA%E5%9B%BE.png)
 
 手机版（唱歌 / 说话 / 嘴打鼓 / 动物园）：
 
-![手机版唱歌](docs/screenshots/mobile-sing.jpg)
-![手机版说话](docs/screenshots/mobile-speak.jpg)
-![手机版嘴打鼓](docs/screenshots/mobile-beatbox.jpg)
-![手机版动物园](docs/screenshots/mobile-bestiary.jpg)
+![手机版唱歌](docs/screenshots/%E5%94%B1%E6%AD%8C_1797372714966edit.jpg)
+![手机版说话](docs/screenshots/%E8%AF%B4%E8%AF%9D_1797372702048edit.jpg)
+![手机版嘴打鼓](docs/screenshots/%E5%98%B4%E6%89%93%E9%BC%93_1797372691166edit.jpg)
+![手机版动物园](docs/screenshots/%E5%8A%A8%E7%89%A9%E5%9B%AD_1797373047450edit.jpg)
 
 ## 本地运行
 
