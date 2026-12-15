@@ -145,7 +145,10 @@ const MENU_ITEMS: { title: string; body: ReactNode }[] = [
         <p>隐私说明：本软件纯本地运行，不联网，不收集、不上传任何用户数据。歌词与设置仅保存在本机。</p>
         <p>系统要求：Android 设备，现代浏览器。</p>
         <p>
-          本项目地址：待补充
+          本项目地址：
+          <a href="https://github.com/DriftBeyond/shengdai-simulator" target="_blank" rel="noreferrer">
+            github.com/DriftBeyond/shengdai-simulator
+          </a>
           <br />
           问题反馈：请通过本项目 GitHub 页面提交。
         </p>
