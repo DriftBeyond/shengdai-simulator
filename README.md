@@ -1,6 +1,10 @@
 # 声带模拟器
 
+CHIMERA vocal synthesizer Chinese localization — unofficial Chinese mobile port with Mandarin singing and vocal tract simulation.
+
 **在线演示：https://driftbeyond.github.io/shengdai-simulator/** （点开就能玩，不用下载安装）
+
+关键词：chimera · vocal-synth · chinese · mandarin · 汉化 · 中文版 · 声带模拟器
 
 ![图标](icon.png)
 
