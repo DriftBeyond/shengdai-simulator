@@ -55,6 +55,24 @@ button, [role="button"], select, summary, input:not([type="checkbox"], [type="ra
 /* max-height 兜底：外壳高度链断了（独立网页版没有空间的定高容器）时也不许
    被内容撑过一屏，功能区靠 flex 收缩、底部页签永远够得着 */
 .shell { display: flex; flex-direction: column; height: 100%; max-height: 100dvh; background: var(--bg); }
+/* 独立版（在线版 / APK，没有 Muse 宿主，main.tsx 打的标记）：OneScreen 的高度
+   公式会减掉上下安全区给宿主的栏让位，宿主不在就白减，页签下留一条黑带，
+   全屏设置怎么开都在。外壳直接钉满窗口（fixed inset:0，不吃 dvh 和高度链
+   的脸色），页签底色铺到屏幕最底边，字靠 padding-bottom 避开手势条；
+   顶栏已有 pt-safe 避开状态栏。宽度仍收在 OneScreen 的 36rem，桌面不拉满。 */
+html.standalone .shell {
+  position: fixed; inset: 0; height: auto; max-height: none;
+  width: 100%; max-width: 36rem; margin-inline: auto;
+}
+html.standalone .shell .tabbar { padding-bottom: env(safe-area-inset-bottom, 0px); }
+html.standalone .shell .play-full-bar { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+/* 宿主的上下留白在独立版一并取消，免得固定外壳背后还能滚出一截黑 */
+html.standalone .hatch-space-root { padding: 0; min-height: 0; }
+html.standalone [data-generated-space-root] { overflow: hidden; }
+/* 发布包等价物：独立版根节点是 #root / .app-root（去空间依赖改名） */
+html.standalone .app-root { padding: 0; min-height: 0; }
+html.standalone #root { overflow: hidden; }
+html.standalone .boot { position: fixed; inset: 0; min-height: 0; }
 .topbar {
   display: flex; align-items: center; gap: 10px;
   padding: 6px 14px 4px;
