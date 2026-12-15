@@ -52,7 +52,9 @@ button, [role="button"], select, summary, input:not([type="checkbox"], [type="ra
 .boot-text { color: var(--dim); font-size: 15px; line-height: 1.6; max-width: 320px; }
 
 /* ---------- 骨架 ---------- */
-.shell { display: flex; flex-direction: column; height: 100%; background: var(--bg); }
+/* max-height 兜底：外壳高度链断了（独立网页版没有空间的定高容器）时也不许
+   被内容撑过一屏，功能区靠 flex 收缩、底部页签永远够得着 */
+.shell { display: flex; flex-direction: column; height: 100%; max-height: 100dvh; background: var(--bg); }
 .topbar {
   display: flex; align-items: center; gap: 10px;
   padding: 6px 14px 4px;
@@ -339,9 +341,14 @@ textarea.words:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
 /* ---------- 玩声带：固定分屏三档（框和唱歌页共用 .sing-panel） ---------- */
 .play-bar-hint { font-size: 13.5px; color: var(--quiet); white-space: nowrap; }
 .play-hint { flex: none; margin: 0; }
-/* 元音垫占满功能区，拖起来手指有地方走 */
-.play-vowel { flex: 1; min-height: 0; display: flex; }
-.play-vowel .vowel-map { flex: 1; height: 100%; min-height: 0; }
+/* 元音垫占满功能区，拖起来手指有地方走。
+   画布必须绝对定位贴满父框，绝不能在流内靠 height:100% 撑：祖先高度链一断
+   （独立网页版），百分比高度失效、画布拿自身像素尺寸当高度，ResizeObserver
+   再按新高度×像素比放大像素尺寸，越撑越大无限扩大，字母全跑出屏、页签被顶没
+   （2026-12-16 实机 bug）。绝对定位后画布尺寸只由父框定，父框高度由 flex 定，
+   高度链断时退到 min-height 的固定垫子，页面正常滚动。 */
+.play-vowel { position: relative; flex: 1; min-height: 170px; }
+.play-vowel .vowel-map { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* 钢琴档上下居中，不贴顶留一大块空 */
 .play-keys { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 12px; }
 /* 呼吸发声 / 耳语 / 复位常驻底部，哪个档都够得着 */
