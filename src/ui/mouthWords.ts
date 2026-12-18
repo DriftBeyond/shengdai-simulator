@@ -11,7 +11,7 @@
  * 相邻两个字之间死守一个空位，绝不贴脸糊成一坨。每个字随机抽一个霓虹色
  * （不跟上一个重色），带光晕——这是声带模拟器自己的招牌。
  */
-import { hfont, label, LABEL_MIN, seg } from "./render/vector.ts";
+import { hfont, label, seg } from "./render/vector.ts";
 import type { OverlayFn } from "./components/AnatomyView.tsx";
 import type { FaceView } from "./render/anatomy.ts";
 
@@ -93,11 +93,11 @@ export function mouthWords(
     const lx = r.X(lips.pos), ly = r.Y(lips.pos);
     const x0 = lx + side * r.pxPerCm * 1.2;
     const ahead = side > 0 ? w - x0 - 14 : x0 - 14;
-    // no room in front of the mouth (a narrow screen the head fills): the words go under the chin,
-    // below the neck, where the whole width is free, and float right from there
-    const below = ahead < 60;
     const base = Math.max(30, Math.min(72, r.pxPerCm * 1.9));
-    const by = Math.min(h - 14, ly + r.pxPerCm * 18);
+    // 嘴前面塞不下一个字（放大时头占满屏、嘴贴着右边缘就是这样）：
+    // 字照样从嘴边出生，贴着嘴往上飘，绝不打发到下巴底下去——
+    // 飘到画面下边看着就像不是从嘴里出的（用户实机截图报的 bug）。
+    const tight = ahead < base * 1.05;
     ctx.font = hfont(base, "m");
 
     // 每个字占的空位：至少一个字宽加间距，英文长词按它自己的宽度算
@@ -109,7 +109,8 @@ export function mouthWords(
     // 一旦让位就加速飘走。声音多快字就多密，动画自己加速，声音不等字。
     for (const e of t.entries) {
       if (e.left === null) {
-        const cap = slotOf(e) * 0.92;
+        // 贴嘴上飘时当前字少飘一点，停在嘴边附近，别升到鼻子眼睛那儿去
+        const cap = slotOf(e) * (tight ? 0.55 : 0.92);
         e.dist += speed * dt * Math.max(0, 1 - e.dist / cap);
       } else {
         e.dist += speed * 1.18 * dt;
@@ -127,28 +128,37 @@ export function mouthWords(
     for (const e of t.entries) {
       const text = e.word.text.toUpperCase();
       const wide = ctx.measureText(text).width * 1.08;
-      // label() draws nothing under LABEL_MIN: a word that wouldn't fit in front of the mouth even
-      // at that size goes under the chin, where the whole width is free
-      const under = below || (wide * LABEL_MIN) / base > ahead;
-      const room = under ? w - 16 : ahead;
+      // 长词在嘴前放不下也走贴嘴上飘那条路，字号按整屏宽缩，位置始终在嘴边
+      const snug = tight || wide > ahead;
+      const room = snug ? w - 16 : ahead;
       const fit = wide > room ? (base * room) / wide : base;
       // 刚喷出来时轻轻放大一下，像从嘴里蹦出来；飘远了慢慢变小
       const pop = 0.82 + 0.18 * Math.min(1, (clock - e.born) / 0.12);
       const shrink = Math.max(0.5, 1 - e.dist / (base * 6.5));
       const size = fit * pop * shrink;
+      const drawnWide = (wide * size) / base;
       // 当前字不淡；让位后飘一小段再淡掉，飘到画面边上也提前淡，免得半个字卡在边上
       let alpha = e.left === null ? 1 : 1 - Math.min(1, Math.max(0, (clock - e.left - 0.28) / (FADE_AFTER_LEFT - 0.28)));
-      const startX = under ? Math.max(8, Math.min(lx - base * 0.5, w - 8 - slotOf(e))) : x0;
-      const x = startX + (under ? 1 : side) * e.dist;
-      const edgeRoom = under || side > 0 ? w - 6 - x : x - 6;
-      alpha *= Math.min(1, Math.max(0, edgeRoom / (base * 1.1)));
+      let x: number, y: number;
+      if (snug) {
+        // 出生点就是嘴唇：字贴在嘴边（放不下就往回挪到屏内、压一点脸颊），
+        // 然后主要往上飘、只稍稍往外，旧字在上、新字在嘴边，像气泡一样排开
+        const startX = Math.max(8, Math.min(lx + side * 6 - (side < 0 ? drawnWide : 0), w - 8 - drawnWide));
+        x = Math.max(8, Math.min(startX + side * e.dist * 0.3, w - 8 - drawnWide));
+        y = Math.max(size * 0.9, Math.min(h - 10, ly + size * 0.36 - e.dist * 0.5));
+      } else {
+        x = x0 + side * e.dist;
+        const edgeRoom = side > 0 ? w - 6 - x : x - 6;
+        alpha *= Math.min(1, Math.max(0, edgeRoom / (base * 1.1)));
+        y = Math.max(size * 0.9, ly + size * 0.36 - e.dist * 0.17);
+      }
       if (alpha <= 0.01) continue;
-      const y = under ? by : Math.max(size * 0.9, ly + size * 0.36 - e.dist * 0.17);
       const o = { size, color: e.color, weight: "m" as const, ls: 0.05, alpha, moving: true };
-      label(ctx, text, x, y, { ...o, align: !under && side < 0 ? "right" : "left" });
-      // 嘴边那根虚线只连当前字
-      if (!under && e.left === null) {
-        seg(ctx, lx + side * 10, ly, x - side * 10, ly, e.color, 1, { dash: [2, 5], alpha: 0.7 });
+      label(ctx, text, x, y, { ...o, align: !snug && side < 0 ? "right" : "left" });
+      // 嘴边那根虚线只连当前字：横飘连水平线，贴嘴上飘斜连回嘴唇，一眼看出字从嘴里出
+      if (e.left === null) {
+        if (snug) seg(ctx, lx + side * 8, ly, x + (side > 0 ? 2 : drawnWide - 2), y - size * 0.36, e.color, 1, { dash: [2, 5], alpha: 0.7 });
+        else seg(ctx, lx + side * 10, ly, x - side * 10, ly, e.color, 1, { dash: [2, 5], alpha: 0.7 });
       }
     }
   };

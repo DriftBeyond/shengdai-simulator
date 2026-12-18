@@ -1,6 +1,6 @@
 {
   "name": "shengdai-simulator",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "声带模拟器 — CHIMERA 非官方中文手机版",

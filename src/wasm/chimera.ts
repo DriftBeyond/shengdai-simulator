@@ -11,6 +11,7 @@
  * `initChimera()` must resolve before anything calls into the engine (main.tsx awaits it).
  */
 import wasmUrl from "../assets/chimera.wasm?url";
+import { Deadline } from "./deadline.ts";
 
 type Fn = (...a: number[]) => number;
 export interface ChimeraExports {
@@ -26,24 +27,36 @@ export interface ChimeraExports {
 let module: WebAssembly.Module | null = null;
 let exports: ChimeraExports | null = null;
 let loading: Promise<void> | null = null;
+/** 第几次加载尝试：超时后重试时，旧尝试晚到的结果不许覆盖新尝试 */
+let attempt = 0;
 
 /** Compile and instantiate the engine (once). `source`: the wasm bytes or a URL (default: the bundled build). */
 export function initChimera(source?: BufferSource | string): Promise<void> {
   if (loading) return loading;
+  const mine = ++attempt;
   loading = (async () => {
-    let mod: WebAssembly.Module;
-    if (source && typeof source !== "string") mod = await WebAssembly.compile(source);
-    else {
-      const url = source ?? wasmUrl;
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`engine: ${url}: HTTP ${res.status}`);
-      mod = await WebAssembly.compile(await res.arrayBuffer());
+    // 一道 20 秒总截止线管全程：等服务器回话、下载文件本体、组装、实例化，
+    // 哪一步卡住都到点报错，界面给「再试一次」，绝不无限停在组装画面。
+    const deadline = new Deadline(20000, "加载超时，网络可能不稳，点再试一次");
+    try {
+      let mod: WebAssembly.Module;
+      if (source && typeof source !== "string") mod = await deadline.guard(WebAssembly.compile(source));
+      else {
+        const bytes = await deadline.fetchBytes(source ?? wasmUrl);
+        mod = await deadline.guard(WebAssembly.compile(bytes));
+      }
+      if (WebAssembly.Module.imports(mod).length) throw new Error("engine: the wasm module must not have imports");
+      const instance = await deadline.guard(WebAssembly.instantiate(mod, {}));
+      if (mine !== attempt) return; // 已被重试取代，晚到结果作废
+      exports = instance.exports as unknown as ChimeraExports;
+      module = mod;
+    } finally {
+      deadline.done();
     }
-    if (WebAssembly.Module.imports(mod).length) throw new Error("engine: the wasm module must not have imports");
-    exports = (await WebAssembly.instantiate(mod, {})).exports as unknown as ChimeraExports;
-    module = mod;
   })();
-  loading.catch(() => (loading = null)); // a failed load may be retried
+  loading.catch(() => {
+    if (mine === attempt) loading = null; // a failed load may be retried
+  });
   return loading;
 }
 

@@ -14,6 +14,7 @@ import { call } from "./chimera.ts";
 import cmudictUrl from "../assets/cmudict.txt.gz?url";
 import mandarinUrl from "../assets/mandarin.txt.gz?url";
 import { CREATURE_VISUALS } from "../ui/creatureVisuals.ts";
+import { Deadline } from "./deadline.ts";
 import type {
 ArticKey, ArticSpec, BeatPreset, BodyMix, BeatSound, BeatStep, CreatureDef, CreatureTelemetry, DemoSong, Gesture, HumanArtic, HumanBody,
 HumanFrame, Lang, Phrase, Plan, Segment, SkippedIpa, SungNote, Syllable, VoiceSource, VowelRef,
@@ -119,16 +120,20 @@ export class EnglishG2P {
   }
 }
 
-/** Fetch a gzipped text file (servers differ: some send Content-Encoding: gzip, already inflated). */
+/** Fetch a gzipped text file (servers differ: some send Content-Encoding: gzip, already inflated).
+ *  20 秒总截止线管下载本体+解压：词库卡住时点唱不能无限等，超时报错、下次点唱自动重试。 */
 async function fetchGzText(url: string): Promise<string> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
-    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-    return new Response(stream).text();
+  const deadline = new Deadline(20000, "词库加载超时，网络可能不稳，再点一次试试");
+  try {
+    const bytes = await deadline.fetchBytes(url);
+    if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+      return await deadline.guard(new Response(stream).text());
+    }
+    return new TextDecoder().decode(bytes);
+  } finally {
+    deadline.done();
   }
-  return new TextDecoder().decode(bytes);
 }
 
 /** Han characters, which the Mandarin front end reads once its lexicon is loaded. */

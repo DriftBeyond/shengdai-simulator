@@ -3,8 +3,9 @@
  * 引擎与模式逻辑在 ui/ 与 panels.tsx；这里只管布局和状态显示。
  */
 import { useEffect, useState, type ReactNode } from "react";
-import { useStore, type Mode } from "./ui/store";
+import { useStore, type HumanMode, type Mode } from "./ui/store";
 import { AnatomyView, type InfoFn } from "./ui/components/AnatomyView";
+import { AnatomyView3D } from "./ui/components/AnatomyView3D";
 import { CreatureView } from "./ui/components/CreatureView";
 import { PRESETS, presetOf } from "./ui/body";
 import type { BodyName } from "./worklet/protocol";
@@ -12,7 +13,7 @@ import { mouthWords } from "./ui/mouthWords";
 import { sungNow, tickSinging } from "./ui/singing";
 import { spokenWordNow } from "./ui/speech";
 import { beatSpeedScale, beatWordNow } from "./ui/beatWords";
-import { BeatPanel, BeatQuickControls, BestiaryPanel, PlayPanel, PlayQuickControls, SingPanel, SpeakPanel, noteName } from "./panels";
+import { BeatPanel, BeatQuickControls, BestiaryPanel, PlayPanel, PlayQuickControls, SingPanel, SingQuickControls, SpeakPanel, SpeakQuickControls, noteName } from "./panels";
 
 const TABS: { mode: Mode; label: string; sub: string }[] = [
   { mode: "sing", label: "唱歌", sub: "输歌词" },
@@ -21,6 +22,14 @@ const TABS: { mode: Mode; label: string; sub: string }[] = [
   { mode: "beatbox", label: "嘴打鼓", sub: "编节拍" },
   { mode: "bestiary", label: "动物园", sub: "换嗓子" },
 ];
+
+/** 有人头四页的中文名：放大/3D 开关的无障碍标签按页说清，只管本页 */
+const HUMAN_MODE_ZH: Record<HumanMode, string> = {
+  sing: "唱歌",
+  play: "玩声带",
+  speak: "说话",
+  beatbox: "嘴打鼓",
+};
 
 const singWords = mouthWords(sungNow);
 const speechWords = mouthWords(spokenWordNow);
@@ -59,7 +68,9 @@ const MENU_ITEMS: { title: string; body: ReactNode }[] = [
       <p>
         这里没有录音，也没有采样。每个声音都来自一具模拟的气道：肺送气、声带振动、咽腔和口腔塑形、嘴唇和鼻子放行。
         不用先点启动，点「唱」「说」「呼吸发声」或琴块，声音直接起来。你拖的舌头、下巴、软腭，都是这具标本的真零件。
-        哪页滑杆调乱了，去那页调节区点「重置」，一键回默认，歌词、格子、文本都不动。
+        嗓音旁边的「3D」开关切原作者的 3D 人头：拖动转头、双指缩放，嘴巴照样跟着声音动；关掉就回剖面图。
+        唱歌、玩声带、说话、嘴打鼓四页的 3D 各记各的，这页开不会串到那页；人头右上角放大后占大半屏，左上角也有 3D 开关，动物园没有。
+        哪页滑杆调乱了，去那页调节区点「重置」，一键回默认，歌词、格子、文本都不动。3D 静止没声时会自动降帧省电，出声立刻跟上；切页放大还是同一颗头，不重播开场转头。
       </p>
     ),
   },
@@ -69,6 +80,7 @@ const MENU_ITEMS: { title: string; body: ReactNode }[] = [
       <p>
         点歌名选歌，中文歌、外国歌连歌词一起换；「曲调」只换旋律、套当前歌词。歌词像提词器逐字高亮，点哪个字从哪个字唱，
         唱时点红色「停」立刻停。改词点「编辑歌词」大窗改；一个字拖几个音，就在字后面加「 - 」。字会从嘴边一个个飘出来，钢琴档按块唱字、左右滑连弹。
+        选歌窗里自带歌和后加的歌分开排，平时没有删除标记；点右上「删除」后加的歌旁边才出现垃圾桶，点「取消」标记消失，删错了在删除模式的「已删除」里恢复；自带歌锁定，删不了。原歌词字数和旋律音数对不上会直接报错停唱，不凑数唱错位。
       </p>
     ),
   },
@@ -76,8 +88,9 @@ const MENU_ITEMS: { title: string; body: ReactNode }[] = [
     title: "玩声带",
     body: (
       <p>
-        拖舌头、舌尖、下巴、嘴唇、软腭和喉头摆口型，再点「呼吸发声」听。元音垫上拖圆点，在 a、o、e、i、u、ü 之间变口型，
-        摆好切到钢琴档，按块就是这个口型的音。剖面图右上角放大可全屏大拖，双击舌尖它会自己找位置；耳语和复位姿势常驻底部。
+        剖面图上拖舌头、舌尖、下巴、嘴唇、软腭和喉头摆口型，再点「呼吸发声」听；3D 人头上拖动是转头，摆口型靠下面的元音垫和滑杆，
+        想直接拖舌头就关掉「3D」回剖面图。元音垫上拖圆点，在 a、o、e、i、u、ü 之间变口型，
+        摆好切到钢琴档，按块就是这个口型的音。右上角放大可全屏，剖面图双击舌尖它会自己找位置；耳语和复位姿势常驻底部。
         这里拖得再乱也只留本页，切去唱歌说话自动回校准姿势，回来乱姿势还在。
       </p>
     ),
@@ -113,7 +126,7 @@ const MENU_ITEMS: { title: string; body: ReactNode }[] = [
     title: "存档说明",
     body: (
       <p>
-        歌词、节拍、音量、嗓音、说话文本和语速、动物和动物参数都自动存档，刷新不丢，只存在你这台设备的浏览器里。
+        歌词、节拍、音量、嗓音、每页的 3D 开关、说话文本和语速、动物和动物参数都自动存档，刷新不丢，只存在你这台设备的浏览器里。
         录视频用手机自带录屏就行。
       </p>
     ),
@@ -122,10 +135,11 @@ const MENU_ITEMS: { title: string; body: ReactNode }[] = [
     title: "署名与来源",
     body: (
       <>
-        <p>版本：v1.0 测试版</p>
+        <p>版本：v1.1</p>
         <p>
           本软件核心引擎基于开源项目 CHIMERA，由 Jameson Hodge 开发，移植基于该项目 2026 年 12
-          月主分支。该项目采用物理建模方式模拟人体声带与声道结构，通过气流驱动与腔体共鸣生成声音，不依赖录音采样与神经网络合成，可实现歌唱、语音、节奏口技及动物鸣叫等多种发声模式。
+          月主分支；3D 人头同样来自原项目（AnatomyView3D / anatomy3d / beams3d），按原版网格与驱动方式搬入，只做了中文与手机适配。
+          该项目采用物理建模方式模拟人体声带与声道结构，通过气流驱动与腔体共鸣生成声音，不依赖录音采样与神经网络合成，可实现歌唱、语音、节奏口技及动物鸣叫等多种发声模式。
         </p>
         <p>
           原项目地址：
@@ -248,6 +262,28 @@ function ExpandIcon(props: { shrink?: boolean }) {
   );
 }
 
+/**
+ * 人头常驻共用一个实例：剖面图和原作者 3D 人头各挂一份、叠在一起，
+ * 切页、放大、进动物园、开关 3D 都只换显隐和暂停绘制，不销毁重建，
+ * 不再每次切页重播 1.6 秒开场转头、重建 WebGL。藏着的那份 paused，
+ * 循环只空转等唤醒，不画不耗电。嘴边飘字和当前音按页换 props，实例不动。
+ */
+function FaceStage(props: { mode: Mode; threeD: boolean; paused: boolean }) {
+  const { mode, threeD, paused } = props;
+  const info = mode === "speak" || mode === "beatbox" ? () => [] : singInfo;
+  const overlay = mode === "sing" ? singWords : mode === "speak" ? speechWords : mode === "beatbox" ? beatWords : undefined;
+  return (
+    <div className="face-stage" aria-hidden={paused || undefined}>
+      <div className="face-layer" style={{ display: threeD ? "none" : undefined }}>
+        <AnatomyView minimal info={info} overlay={overlay} paused={paused || threeD} />
+      </div>
+      <div className="face-layer" style={{ display: threeD ? undefined : "none" }}>
+        <AnatomyView3D minimal info={info} overlay={overlay} paused={paused || !threeD} />
+      </div>
+    </div>
+  );
+}
+
 export function App() {
   const mode = useStore((s) => s.mode);
   const setMode = useStore((s) => s.setMode);
@@ -255,10 +291,16 @@ export function App() {
   const setVolume = useStore((s) => s.setVolume);
   const body = useStore((s) => s.body);
   const setBody = useStore((s) => s.setBody);
-  const [menu, setMenu] = useState(false);
-  /** 全屏大看：玩声带大拖舌头、嘴打鼓看嘴型，剖面头占满屏幕 */
-  const [heroFull, setHeroFull] = useState(false);
+  const setThreeD = useStore((s) => s.setThreeD);
   const bestiary = mode === "bestiary";
+  const humanMode: HumanMode | null = mode === "bestiary" ? null : mode;
+  // 3D 按页独立：只读当前页那份，唱歌页开 3D 不串到其他页
+  const threeD = useStore((s) => (humanMode ? s.threeDByMode[humanMode] : false));
+  // 原作者的 3D 人头（AnatomyView3D/anatomy3d/beams3d 原样搬入）与剖面图共用同一套
+  // 发声姿势驱动，在 FaceStage 里常驻共用一个实例：切页/放大只换显隐，不重建
+  const [menu, setMenu] = useState(false);
+  /** 全屏大看：有人头的四页都能放大，人头占大半屏；动物园没有 */
+  const [heroFull, setHeroFull] = useState(false);
   const preset = presetOf(body);
 
   // 唱歌进度（当前字高亮）靠每帧推进
@@ -273,9 +315,9 @@ export function App() {
     return () => cancelAnimationFrame(raf);
   }, [mode]);
 
-  // 全屏大看只属于玩声带和嘴打鼓：切走页签或按 Esc 就收回去
+  // 全屏大看属于有人头的四页，动物园没有：切到动物园或按 Esc 就收回去
   useEffect(() => {
-    if (mode !== "play" && mode !== "beatbox") setHeroFull(false);
+    if (mode === "bestiary") setHeroFull(false);
   }, [mode]);
   useEffect(() => {
     if (!heroFull) return;
@@ -287,7 +329,7 @@ export function App() {
   }, [heroFull]);
 
   return (
-    <div className="one-screen">
+    <div className="app-root">
       <div className="shell" onContextMenu={(e) => e.preventDefault()}>
         <header className="topbar pt-safe">
           <StatusLine />
@@ -308,30 +350,63 @@ export function App() {
           </button>
         </header>
 
-        {/* 人头固定占上半屏，高度不随档位和出声状态变，绝不上下跳 */}
-        <div className={`hero${bestiary ? " hero-creature" : mode === "play" ? " hero-play" : mode === "sing" ? " hero-sing" : mode === "speak" ? " hero-speak" : " hero-beat"}`}>
-          {bestiary ? (
+        {/* 人头固定占上半屏，高度不随档位和出声状态变，绝不上下跳。
+            放大时同一块 hero 撑满全屏（hero-full），人头实例原地不动、不重建；
+            进动物园人头藏在动物后面暂停绘制，回来还是原来那颗头。 */}
+        <div
+          className={`hero${bestiary ? " hero-creature" : mode === "play" ? " hero-play" : mode === "sing" ? " hero-sing" : mode === "speak" ? " hero-speak" : " hero-beat"}${heroFull && humanMode ? " hero-full" : ""}`}
+          {...(heroFull && humanMode ? { role: "dialog", "aria-modal": true, "aria-label": `全屏${HUMAN_MODE_ZH[humanMode]}人头` } : {})}
+        >
+          <FaceStage mode={mode} threeD={threeD} paused={bestiary} />
+          {bestiary && (
             <div className="creature-wrap">
               <CreatureView />
             </div>
-          ) : heroFull ? null : mode === "sing" ? (
-            <AnatomyView minimal info={singInfo} overlay={singWords} />
-          ) : mode === "speak" ? (
-            <AnatomyView minimal info={() => []} overlay={speechWords} />
-          ) : mode === "beatbox" ? (
-            <AnatomyView minimal info={() => []} overlay={beatWords} />
-          ) : (
-            <AnatomyView minimal info={singInfo} />
           )}
-          {(mode === "play" || mode === "beatbox") && !heroFull && (
+          {humanMode && !heroFull && (
             <button
               type="button"
               className="hero-expand-btn"
-              aria-label={mode === "play" ? "放大剖面图，全屏拖舌头" : "放大剖面图，全屏看嘴型打鼓"}
+              aria-label={`放大${HUMAN_MODE_ZH[humanMode]}人头，占大半屏看`}
               onClick={() => setHeroFull(true)}
             >
               <ExpandIcon />
             </button>
+          )}
+          {humanMode && heroFull && (
+            <>
+              <p className="hero-hint">
+                {threeD
+                  ? mode === "play"
+                    ? "拖动转头、双指缩放；左上角关 3D 才能拖舌头"
+                    : "拖动转头、双指缩放，嘴巴跟着声音动；左上角可关 3D"
+                  : mode === "play"
+                    ? "拖舌头、舌尖、下巴、嘴唇、软腭和喉头；左上角可开 3D"
+                    : "嘴巴跟着声音动，字从嘴边飘出来；左上角可开 3D"}
+              </p>
+              {/* 放大里边的 3D 开关：只管当前这一页，不串其他页 */}
+              <button
+                type="button"
+                className={`hero-3d-btn${threeD ? " on" : ""}`}
+                aria-pressed={threeD}
+                aria-label={
+                  threeD
+                    ? `放大中：${HUMAN_MODE_ZH[humanMode]}页 3D 人头开着，点它切回剖面图，只影响本页`
+                    : `放大中：${HUMAN_MODE_ZH[humanMode]}页 3D 人头关着，点它打开原作者 3D 人头，只影响本页`
+                }
+                onClick={() => setThreeD(humanMode, !threeD)}
+              >
+                3D
+              </button>
+              <button
+                type="button"
+                className="hero-expand-btn"
+                aria-label={`缩小人头，回到${HUMAN_MODE_ZH[humanMode]}`}
+                onClick={() => setHeroFull(false)}
+              >
+                <ExpandIcon shrink />
+              </button>
+            </>
           )}
         </div>
 
@@ -346,6 +421,22 @@ export function App() {
               ))}
             </div>
             {preset === null && <span className="hint-text">混合嗓音</span>}
+            <span className="spacer" />
+            {humanMode && (
+              <button
+                type="button"
+                className={`chip three-d-toggle${threeD ? " on" : ""}`}
+                aria-pressed={threeD}
+                aria-label={
+                  threeD
+                    ? `${HUMAN_MODE_ZH[humanMode]}页 3D 人头开着，点它切回剖面图，只影响本页`
+                    : `${HUMAN_MODE_ZH[humanMode]}页 3D 人头关着，点它打开原作者 3D 人头，只影响本页`
+                }
+                onClick={() => setThreeD(humanMode, !threeD)}
+              >
+                3D
+              </button>
+            )}
           </div>
         )}
 
@@ -370,21 +461,17 @@ export function App() {
           ))}
         </nav>
 
-        {heroFull && (mode === "play" || mode === "beatbox") && (
-          <div className="play-full" role="dialog" aria-modal="true" aria-label={mode === "play" ? "全屏玩声带" : "全屏嘴打鼓"}>
-            <div className="play-full-stage">
-              {mode === "beatbox" ? <AnatomyView minimal info={() => []} overlay={beatWords} /> : <AnatomyView minimal info={() => []} />}
-              <p className="hero-hint">{mode === "play" ? "拖舌头、舌尖、下巴、嘴唇、软腭和喉头" : "嘴巴跟着鼓点动，拟声字从嘴边飘出来"}</p>
-              <button
-                type="button"
-                className="hero-expand-btn"
-                aria-label={mode === "play" ? "缩小剖面图，回到玩声带" : "缩小剖面图，回到嘴打鼓"}
-                onClick={() => setHeroFull(false)}
-              >
-                <ExpandIcon shrink />
-              </button>
-            </div>
-            <div className="play-full-bar pb-safe">{mode === "play" ? <PlayQuickControls /> : <BeatQuickControls />}</div>
+        {heroFull && humanMode && (
+          <div className="play-full-bar play-full-bar-fixed pb-safe">
+            {mode === "sing" ? (
+              <SingQuickControls />
+            ) : mode === "play" ? (
+              <PlayQuickControls />
+            ) : mode === "speak" ? (
+              <SpeakQuickControls />
+            ) : (
+              <BeatQuickControls />
+            )}
           </div>
         )}
 

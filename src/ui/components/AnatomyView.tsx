@@ -71,7 +71,10 @@ export const articulatorSlots: SlotsFn = (m, a, f, formants) => [
   f.velumPort > 0.02 ? { label: "软腭", value: f.velumPort.toFixed(2), unit: "cm²", color: V.white } : { label: "软腭", value: "闭合", color: V.white },
 ];
 
-export function AnatomyView(props: { slots?: SlotsFn; info?: InfoFn; showFormants?: boolean; overlay?: OverlayFn; minimal?: boolean }) {
+export function AnatomyView(props: { slots?: SlotsFn; info?: InfoFn; showFormants?: boolean; overlay?: OverlayFn; minimal?: boolean; paused?: boolean }) {
+  // 跟 3D 共用常驻挂载（App.tsx FaceStage）：藏起来时只暂停绘制，不销毁
+  const pausedRef = useRef(props.paused ?? false);
+  pausedRef.current = props.paused ?? false;
   const overlayRef = useRef<OverlayFn | undefined>(props.overlay);
   overlayRef.current = props.overlay;
   const minimalRef = useRef(props.minimal ?? false);
@@ -139,6 +142,11 @@ export function AnatomyView(props: { slots?: SlotsFn; info?: InfoFn; showFormant
     let fTick = 0;
     let formants: number[] = [];
     const loop = (now: number) => {
+      if (pausedRef.current || document.hidden) {
+        last = now;
+        raf = requestAnimationFrame(loop);
+        return;
+      }
       const dt = Math.min(0.05, (now - last) / 1000);
       // the face's expression keeps real time (a held note lasts as long at a low frame rate)
       const elapsed = Math.min(0.5, (now - last) / 1000);

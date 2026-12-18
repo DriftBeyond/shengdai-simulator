@@ -17,10 +17,12 @@ import { BEAT_MIC_DEFAULT, BEAT_PATTERNS, DEFAULT_PATTERN, loadKeptBeat, pattern
 import { singNoteOn, singNoteOff, stopSinging } from "./singing.ts";
 import { stopSpeaking } from "./speech.ts";
 import { cancelFlutePhrase, startFlutePhrase } from "./flutePhrase.ts";
-import { loadKeptSettings, saveKeptSettings } from "./kept.ts";
+import { loadKeptSettings, saveKeptSettings, type ThreeDMode } from "./kept.ts";
 import { connectMidi, disconnectMidi, type MidiStatus } from "./midi.ts";
 
 export type Mode = "play" | "speak" | "sing" | "bestiary" | "beatbox";
+/** 有人头的四页：3D 开关按页独立，唱歌页开 3D 不串到其他页 */
+export type HumanMode = ThreeDMode;
 
 /**
  * 校准默认值：第一次打开就是这套，各页「重置」也回这套，两处共用同一份数，
@@ -61,8 +63,6 @@ export interface ViewOptions {
   particles: boolean;
   grid: boolean;
   calipers: boolean;
-  /** the face screen shows the head in 3D (turn it with the pointer; no handles) */
-  threeD: boolean;
 }
 
 interface State {
@@ -83,6 +83,9 @@ interface State {
   hold: boolean;
   heldNotes: number[];
   view: ViewOptions;
+  /** 每页人头用 3D 还是剖面图，四页各记各的、各自存档 */
+  threeDByMode: Record<HumanMode, boolean>;
+  setThreeD: (mode: HumanMode, on: boolean) => void;
   mode: Mode;
   setMode: (m: Mode) => void;
   /** active non-human creature in the bestiary */
@@ -208,6 +211,17 @@ const KEPT_BEAT = loadKeptBeat();
  */
 const KEPT_SETTINGS = inPlugin ? {} : loadKeptSettings();
 const KEPT_BODY = KEPT_SETTINGS.body ?? PRESETS.male;
+/**
+ * 每页 3D 各记各的。旧存档只有一个全局开关：拿它当四页的底子迁移过来，
+ * 样子不变，之后哪页开关只动哪页。没存过默认开（原作者 3D 人头）。
+ */
+const KEPT_THREE_D_LEGACY = KEPT_SETTINGS.threeD ?? true;
+const KEPT_THREE_D_BY_MODE: Record<HumanMode, boolean> = {
+  sing: KEPT_SETTINGS.threeDByMode?.sing ?? KEPT_THREE_D_LEGACY,
+  play: KEPT_SETTINGS.threeDByMode?.play ?? KEPT_THREE_D_LEGACY,
+  speak: KEPT_SETTINGS.threeDByMode?.speak ?? KEPT_THREE_D_LEGACY,
+  beatbox: KEPT_SETTINGS.threeDByMode?.beatbox ?? KEPT_THREE_D_LEGACY,
+};
 const KEPT_CREATURE =
   KEPT_SETTINGS.creature && creatureById(KEPT_SETTINGS.creature) ? KEPT_SETTINGS.creature : "songbird";
 const KEPT_CPARAMS: Record<string, Record<string, number>> = {};
@@ -237,7 +251,10 @@ export const useStore = create<State>((set, get) => ({
   volume: KEPT_SETTINGS.volume ?? DEFAULT_VOLUME,
   hold: false,
   heldNotes: [],
-  view: { pressure: true, particles: true, grid: false, calipers: true, threeD: false },
+  view: { pressure: true, particles: true, grid: false, calipers: true },
+  // 原作者 3D 人头默认开（2026-12-18 搬入），四页各记各的；关掉哪页存档哪页
+  threeDByMode: KEPT_THREE_D_BY_MODE,
+  setThreeD: (mode, on) => set((s) => ({ threeDByMode: { ...s.threeDByMode, [mode]: on } })),
   // the app opens on Sing: hearing a song is the quickest way in (the plugin opens there too)
   mode: "sing",
   setMode: (m) => {
@@ -567,11 +584,11 @@ useStore.subscribe((s, p) => {
   saveKeptBeat({ steps: s.beat.steps, bpm: s.beat.bpm, swing: s.beat.swing, preset: s.beat.preset, mic: s.mic });
 });
 
-// 统一存档：音量、嗓音、动物、动物参数一改就存，刷新回来还是上次那套
+// 统一存档：音量、嗓音、动物、动物参数、每页 3D 开关一改就存，刷新回来还是上次那套
 useStore.subscribe((s, p) => {
   if (inPlugin) return;
-  if (s.volume === p.volume && s.body === p.body && s.creature === p.creature && s.cparams === p.cparams) return;
-  saveKeptSettings({ volume: s.volume, body: s.body, creature: s.creature, cparams: s.cparams });
+  if (s.volume === p.volume && s.body === p.body && s.creature === p.creature && s.cparams === p.cparams && s.threeDByMode === p.threeDByMode) return;
+  saveKeptSettings({ volume: s.volume, body: s.body, creature: s.creature, cparams: s.cparams, threeDByMode: s.threeDByMode });
 });
 
 engine.onStatus(() => useStore.setState({ lightAudio: engine.light, overloaded: engine.overloaded }));

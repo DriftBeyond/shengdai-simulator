@@ -10,6 +10,9 @@ const KEPT = "shengdai-settings";
 /** 说话文本存档上限：超了就不存新文本（旧存档保留），免得把本地存储塞爆 */
 export const SPEECH_TEXT_MAX = 4000;
 
+/** 有人头的四页（动物园没有 3D 开关）：每页的 3D 各记各的，互不串页 */
+export type ThreeDMode = "sing" | "play" | "speak" | "beatbox";
+
 export interface KeptSettings {
   /** 主音量 0–1 */
   volume?: number;
@@ -23,6 +26,10 @@ export interface KeptSettings {
   speechText?: string;
   /** 说话语速 */
   speechRate?: number;
+  /** 旧版全局 3D 开关：只当迁移底子，读到 threeDByMode 后不再用它 */
+  threeD?: boolean;
+  /** 每页人头用原作者 3D（true）还是剖面图（false），四页各记各的 */
+  threeDByMode?: Partial<Record<ThreeDMode, boolean>>;
 }
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -60,6 +67,15 @@ export function loadKeptSettings(): KeptSettings {
       out.speechText = k.speechText;
     }
     if (finite(k.speechRate)) out.speechRate = clamp(k.speechRate, 0.5, 1.8);
+    if (typeof k.threeD === "boolean") out.threeD = k.threeD;
+    const byMode = k.threeDByMode as Record<string, unknown> | null;
+    if (byMode && typeof byMode === "object" && !Array.isArray(byMode)) {
+      const clean: Partial<Record<ThreeDMode, boolean>> = {};
+      for (const m of ["sing", "play", "speak", "beatbox"] as const) {
+        if (typeof byMode[m] === "boolean") clean[m] = byMode[m];
+      }
+      if (Object.keys(clean).length) out.threeDByMode = clean;
+    }
     return out;
   } catch {
     return {}; // 没存档或存坏了：用默认值

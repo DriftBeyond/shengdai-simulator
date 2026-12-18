@@ -5,14 +5,13 @@
 // this space's stricter index checking would flag hundreds of proven-safe accesses, so the
 // vendored files are not rechecked here. New code in this space is fully checked.
 /**
- * Main-thread side of the audio engine: AudioContext + worklet node + analyser, coalesced
+ * Main-thread side of the audio engine: AudioContext + worklet node, coalesced
  * parameter messages (at most one per animation frame per kind) and telemetry fan-out.
  */
 import { processorSource } from "../worklet/processorSource.ts";
 import { MainThreadVoice } from "./mainThreadVoice.ts";
 import { chimeraModule } from "../wasm/chimera.ts";
 import { inPlugin, ipc, sendToPlugin, setParam, volumeToDb } from "./pluginBridge.ts";
-import { SampleAnalyser, type Analyser } from "./sampleAnalyser.ts";
 import { preferPlaybackSession } from "./session.ts";
 import type { ToWorklet, FromWorklet, TelemetryMessage, PlannedMessage, CreatureTelemetryMessage } from "../worklet/protocol.ts";
 import type { BodyMix } from "../wasm/types.ts";
@@ -25,9 +24,6 @@ const workletUrl = () =>
 
 type Listener = (t: TelemetryMessage) => void;
 
-const ANALYSER_SIZE = 4096;
-const ANALYSER_SMOOTHING = 0.6;
-const FAST_ANALYSER_SIZE = 2048;
 // 48 kHz whatever the device runs at (the browser resamples): the airway's cost grows with the
 // square of its rate, and a 192 kHz device took ~3x the CPU of 48 kHz and starved the worklet
 // (load 120-150%, no sound; issue #33). 32 kHz is the fallback for a device too slow for 48: its
@@ -51,11 +47,8 @@ export class AudioEngine {
   private node: AudioWorkletNode | MainThreadVoice | null = null;
   /** Blob 音频线程加载不了时退到主线程渲染（见 mainThreadVoice.ts） */
   fallback = false;
-  analyser: Analyser | null = null;
-  /** unsmoothed, short-window analyser for the spectrogram */
-  analyserFast: Analyser | null = null;
-  /** long time-domain window for the waveform scope */
-  analyserScope: AnalyserNode | null = null;
+  // 手机版没有频谱/波形界面：三路分析器（4096/2048/16384 FFT）全关，
+  // 不再常开白占音频线程和主线程，3D 和主线程兜底渲染都少抢一份性能。
   private master: GainNode | null = null;
   /** "close mic" chain: proximity bass, presence, compression (beatboxers cup the mic) */
   private micIn: AudioNode | null = null;
@@ -168,17 +161,6 @@ export class AudioEngine {
     const master = ctx.createGain();
     master.gain.value = 0.8;
     this.master = master;
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = ANALYSER_SIZE;
-    analyser.smoothingTimeConstant = ANALYSER_SMOOTHING;
-    this.analyser = analyser;
-    const fast = ctx.createAnalyser();
-    fast.fftSize = FAST_ANALYSER_SIZE;
-    fast.smoothingTimeConstant = 0;
-    this.analyserFast = fast;
-    const scope = ctx.createAnalyser();
-    scope.fftSize = 16384;
-    this.analyserScope = scope;
     // close-mic chain: proximity effect (low shelf), presence peak, fast compressor, make-up
     const shelf = ctx.createBiquadFilter();
     shelf.type = "lowshelf";
@@ -201,9 +183,6 @@ export class AudioEngine {
     this.micIn = shelf;
     node.connect(this.micOn ? shelf : master);
     master.connect(ctx.destination);
-    master.connect(analyser);
-    master.connect(fast);
-    master.connect(scope);
     node.port.onmessage = (e: MessageEvent<FromWorklet>) => this.receive(e.data);
     // a rebuild comes from no gesture, and a browser may hold the new context until there is one
     // (its resume() then doesn't settle until then): the next tap or key resumes it, and nothing
@@ -269,20 +248,6 @@ export class AudioEngine {
   onRebuilt(l: () => void): () => void {
     this.rebuiltListeners.add(l);
     return () => this.rebuiltListeners.delete(l);
-  }
-
-  /** In the plugin there's no Web Audio: the same analysers, fed with what the audio thread sends. */
-  pluginAnalysers(): { feed: (samples: Float32Array) => void } {
-    const slow = new SampleAnalyser(ANALYSER_SIZE, ANALYSER_SMOOTHING);
-    const fast = new SampleAnalyser(FAST_ANALYSER_SIZE, 0);
-    this.analyser = slow;
-    this.analyserFast = fast;
-    return {
-      feed: (samples) => {
-        slow.push(samples);
-        fast.push(samples);
-      },
-    };
   }
 
   /** The plugin's host sets the rate and runs the engine: there's nothing to rebuild lighter. */
@@ -353,32 +318,6 @@ export class AudioEngine {
 
   stopSpeech(): void {
     this.send({ type: "stopSpeech" });
-  }
-
-  /** The output's RMS over the fast analyser's window (~40 ms); 0 before start(). */
-  level(): number {
-    const a = this.analyserFast;
-    if (!a) return 0;
-    const buf = new Float32Array(a.fftSize);
-    a.getFloatTimeDomainData(buf);
-    let s = 0;
-    for (const x of buf) s += x * x;
-    return Math.sqrt(s / buf.length);
-  }
-
-  /**
-   * Resolves once the output has stayed below `floor` for `hold` s, or after `max` s: a clip
-   * mustn't open on the tail of what was sounding (a stopped song keeps ringing for a moment).
-   */
-  async quiet(floor = 0.003, hold = 0.15, max = 2): Promise<void> {
-    const t0 = performance.now();
-    let since = t0;
-    while (performance.now() - t0 < max * 1000) {
-      const t = performance.now();
-      if (this.level() >= floor) since = t;
-      else if (t - since >= hold * 1000) return;
-      await new Promise((r) => setTimeout(r, 20));
-    }
   }
 
   onReady(l: () => void): () => void {

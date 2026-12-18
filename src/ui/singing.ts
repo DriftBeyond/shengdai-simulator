@@ -24,6 +24,7 @@ import type { Gesture } from "../wasm/types.ts";
 import { nearestBody, type BodyMix } from "./body.ts";
 import { TUNES, TWINKLE_LYRICS } from "../song/tunes.ts";
 import { fitSong, la } from "../song/fit.ts";
+import { assertAligned } from "../song/align.ts";
 
 /** A note on the piano roll, on the voice clock (s); t1 is null while it is held. */
 export interface RollNote {
@@ -78,37 +79,65 @@ interface SingState {
   setTune: (id: string) => void;
   setTempo: (x: number) => void;
   setKey: (semitones: number) => void;
+  /** 用户在选歌弹窗里删掉的后加/导入歌 id（本机存档，刷新不复活） */
+  deletedTunes: string[];
+  /** 删一首后加/导入的歌：内置歌没标 removable，这里直接拒绝，防误删 */
+  deleteTune: (id: string) => void;
+  /** 恢复一首删掉的歌（选歌窗「已删除」组里点恢复） */
+  restoreTune: (id: string) => void;
+  /** 歌词音节数和旋律音符数对不上时的报错，界面明说并停唱；对齐了自动清掉 */
+  alignError: string | null;
 }
 
 const KEPT = "shengdai-sing";
+const DELETED_KEPT = "shengdai-deleted-tunes";
+
+/** 本机存档里删掉的歌：只认标了 removable 的 id，存档被改坏也删不了内置歌 */
+function keptDeleted(): string[] {
+  if (inPlugin) return [];
+  try {
+    const k = JSON.parse(localStorage.getItem(DELETED_KEPT) ?? "null") as unknown;
+    if (!Array.isArray(k)) return [];
+    return k.filter((id): id is string => typeof id === "string" && TUNES.some((t) => t.id === id && t.removable));
+  } catch {
+    return [];
+  }
+}
 
 /**
  * the last session's words and their language, tune, tempo and key (anything missing or odd: the
  * defaults). Not in the plugin: the project keeps its words, and every instance shares this storage.
  */
-function kept(): { lyrics: string; lang: Lang; tune: string; tempo: number; key: number; own: { lyrics: string; lang: Lang } | null } {
+function kept(): { lyrics: string; lang: Lang; tune: string; tempo: number; key: number; own: { lyrics: string; lang: Lang; fromTune: string | null } | null } {
   const d = { lyrics: DEFAULT_LYRICS, lang: "en" as Lang, tune: TUNES[0].id, tempo: SING_TEMPO_DEFAULT, key: SING_KEY_DEFAULT, own: null };
   if (inPlugin) return d;
   try {
     const k = JSON.parse(localStorage.getItem(KEPT) ?? "null") as Record<string, unknown> | null;
     if (!k) return d;
     if (k.lyrics === OLD_DEFAULT_LYRICS) return d;
-    const tune = TUNES.some((t) => t.id === k.tune) ? (k.tune as string) : d.tune;
-    let lyrics = typeof k.lyrics === "string" ? k.lyrics : d.lyrics;
+    // 存档里选的歌已经没了（被用户删掉、或像《鼓楼》那样整首移除）：切回小星星，
+    // 歌词也一起回小星星原词，不留一首没谱的词配着别的调
+    const gone = typeof k.tune === "string" && (!TUNES.some((t) => t.id === k.tune) || keptDeleted().includes(k.tune));
+    const tune = !gone && TUNES.some((t) => t.id === k.tune) ? (k.tune as string) : d.tune;
+    let lyrics = gone ? d.lyrics : typeof k.lyrics === "string" ? k.lyrics : d.lyrics;
     // 界面不再摆语言开关：拉丁字母一律按英文读，汉字/假名/韩文/俄文字母引擎自己认；
     // 旧存档里选过的土耳其语/芬兰语也拨回英文，免得没按钮还改不回来
     let lang: Lang = "en";
     // 旧版错配迁移：选的是某首歌、歌词却是另一首歌的原词（小星星配《送别》那种），
     // 是旧版没绑歌词留下的状态，拨回这首歌的原词。自己改过的词（不等于任何原词）不动。
     const chosen = TUNES.find((t) => t.id === tune);
-    if (chosen?.lyrics !== undefined && lyrics !== chosen.lyrics && TUNES.some((t) => t.lyrics === lyrics)) {
+    if (chosen?.lyrics !== undefined && lyrics !== chosen.lyrics && (TUNES.some((t) => t.lyrics === lyrics))) {
       lyrics = chosen.lyrics;
       lang = "en";
     }
     // 玩家自己的歌词也存下来：以前只活在内存里，刷新后选曲调就恢复不回来
+    const deletedLyrics = new Set(TUNES.filter((t) => keptDeleted().includes(t.id)).map((t) => t.lyrics));
     const own =
-      typeof k.ownLyrics === "string" && k.ownLyrics !== lyrics
-        ? { lyrics: k.ownLyrics, lang: "en" as Lang }
+      typeof k.ownLyrics === "string" &&
+      k.ownLyrics !== lyrics &&
+      !deletedLyrics.has(k.ownLyrics) &&
+      !(typeof k.ownFromTune === "string" && keptDeleted().includes(k.ownFromTune))
+        ? { lyrics: k.ownLyrics, lang: "en" as Lang, fromTune: typeof k.ownFromTune === "string" ? k.ownFromTune : null }
         : null;
     return {
       lyrics,
@@ -141,7 +170,8 @@ const atLoad = kept();
 atLoad.lyrics = normalizeMelisma(atLoad.lyrics);
 if (atLoad.own) atLoad.own.lyrics = normalizeMelisma(atLoad.own.lyrics);
 /** the player's words and their language while a demo song's are in the lyrics (kept on the device too) */
-let ownWords: { lyrics: string; lang: Lang } | null = atLoad.own;
+/** fromTune 记这份词是在哪首歌上改的：删那首歌时改词存档一并清，不留残留 */
+let ownWords: { lyrics: string; lang: Lang; fromTune: string | null } | null = atLoad.own;
 
 export const useSing = create<SingState>((set, get) => ({
   lyrics: atLoad.lyrics,
@@ -154,16 +184,17 @@ export const useSing = create<SingState>((set, get) => ({
   key: atLoad.key,
   playing: null,
   at: -1,
+  alignError: null,
   setLyrics: (rawText) => {
     const text = normalizeMelisma(rawText);
     if (inPlugin) {
       // Rust reads the lyrics: the syllables and the cursor come back with the next polls
-      set({ lyrics: text });
+      set({ lyrics: text, alignError: null });
       engine.pluginLyrics(text);
       return;
     }
     stopDemo();
-    set({ lyrics: text, syllables: lyricsToSyllables(text, get().lang), cursor: 0 });
+    set({ lyrics: text, syllables: lyricsToSyllables(text, get().lang), cursor: 0, alignError: null });
     if (hasHan(text) && !zh.loaded) ensureDictionary();
   },
   setLang: (lang) => {
@@ -184,14 +215,35 @@ export const useSing = create<SingState>((set, get) => ({
     if (inPlugin) setParam("vibrato", cents);
     else engine.setSungVibrato(cents);
   },
+  deletedTunes: keptDeleted(),
+  deleteTune: (id) => {
+    const target = TUNES.find((t) => t.id === id);
+    // 内置歌锁定：没标 removable 的一律不删（弹窗不给入口，这里再挡一道）
+    if (!target?.removable || get().deletedTunes.includes(id)) return;
+    if (get().playing === id) stopDemo();
+    // 清残留：这首歌的原词若被存成「自己的歌词」，一并清掉，刷新不复活
+    if (ownWords && (ownWords.fromTune === id || (target.lyrics !== undefined && ownWords.lyrics === target.lyrics))) ownWords = null;
+    set({ deletedTunes: [...get().deletedTunes, id] });
+    if (get().tune === id) {
+      // 删的正是当前选的歌（含改过的词）：切回小星星连原词，不留空状态
+      const fallback = TUNES[0];
+      set({ tune: fallback.id });
+      if (fallback.lyrics !== undefined) get().setLyrics(fallback.lyrics);
+    }
+  },
+  restoreTune: (id) => {
+    if (!get().deletedTunes.includes(id)) return;
+    set({ deletedTunes: get().deletedTunes.filter((x) => x !== id), alignError: null });
+  },
   setTune: (id) => {
+    if (get().deletedTunes.includes(id)) return;
     const words = TUNES.find((t) => t.id === id)?.lyrics;
     const { lyrics, lang } = get();
     const asWritten = TUNES.some((t) => t.lyrics === lyrics);
     if (words !== undefined) {
       // a demo song brings its words, in English or a script of its own; the player's own words
       // and language come back with a mood
-      if (!asWritten) ownWords = { lyrics, lang };
+      if (!asWritten) ownWords = { lyrics, lang, fromTune: get().tune };
       if (lyrics !== words || lang !== "en") {
         set({ lang: "en" });
         get().setLyrics(words);
@@ -209,11 +261,17 @@ export const useSing = create<SingState>((set, get) => ({
 
 useSing.subscribe((s, p) => {
   if (inPlugin) return;
-  if (s.lyrics === p.lyrics && s.lang === p.lang && s.tune === p.tune && s.tempo === p.tempo && s.key === p.key) return;
+  try {
+    if (s.deletedTunes !== p.deletedTunes) localStorage.setItem(DELETED_KEPT, JSON.stringify(s.deletedTunes));
+  } catch {
+    // not kept: the session still works
+  }
+  // 删歌也会清 ownWords 残留：deletedTunes 变了就把唱歌存档一并重写
+  if (s.lyrics === p.lyrics && s.lang === p.lang && s.tune === p.tune && s.tempo === p.tempo && s.key === p.key && s.deletedTunes === p.deletedTunes) return;
   try {
     localStorage.setItem(
       KEPT,
-      JSON.stringify({ lyrics: s.lyrics, lang: s.lang, tune: s.tune, tempo: s.tempo, key: s.key, ownLyrics: ownWords?.lyrics ?? null, ownLang: ownWords?.lang ?? null }),
+      JSON.stringify({ lyrics: s.lyrics, lang: s.lang, tune: s.tune, tempo: s.tempo, key: s.key, ownLyrics: ownWords?.lyrics ?? null, ownLang: ownWords?.lang ?? null, ownFromTune: ownWords?.fromTune ?? null }),
     );
   } catch {
     // not kept: the session still works
@@ -465,7 +523,7 @@ engine.onPlanned(applyPlanned);
  */
 export async function playTune(id: string, body: BodyMix, ready?: () => Promise<void>, hooks: TuneHooks = {}, fromIndex = 0): Promise<boolean> {
   const tune = TUNES.find((t) => t.id === id);
-  if (!tune) return false;
+  if (!tune || useSing.getState().deletedTunes.includes(id)) return false;
   stopSinging();
   const token = demoToken;
   await ready?.();
@@ -490,20 +548,34 @@ export async function playTune(id: string, body: BodyMix, ready?: () => Promise<
   // 注意别叫 written：下面 shown 要用 written(音节) 这个函数，同名会把它盖掉、
   // 排程发出去之后抛错，歌在唱但 playing 永远不赋值，按钮变不回「停」。
   const melody = tune.phrases.flat();
+  // 对齐断言：原歌词一个字对一个音，严格相等才唱。差一个就报错停唱，
+  // 绝不取模循环/截断凑数——凑出来的每个字都落在错的音高上，整首错位。
+  if (tune.lyrics !== undefined && st.lyrics === tune.lyrics && own.length) {
+    try {
+      assertAligned(tune.name, own.length, melody.length);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      console.error(message);
+      useSing.setState({ alignError: message, playing: null, at: -1 });
+      throw e;
+    }
+  }
+  if (useSing.getState().alignError) useSing.setState({ alignError: null });
   const { notes, from } =
     tune.lyrics !== undefined && st.lyrics === tune.lyrics && own.length
       ? {
-          notes: melody.slice(startAt % melody.length).map(([midi, beats], i) => ({ midi: midi + shift, beats, syl: own[(startAt + i) % own.length] })),
-          from: melody.slice(startAt % melody.length).map((_, i) => (startAt + i) % own.length),
+          notes: melody.slice(startAt).map(([midi, beats], i) => ({ midi: midi + shift, beats, syl: own[startAt + i] })),
+          from: melody.slice(startAt).map((_, i) => startAt + i),
         }
       : (() => {
           const fitted = fitSong(tune, words, shift);
           return { notes: fitted.notes, from: fitted.from.map((i) => (own.length ? i + startAt : i)) };
         })();
   if (!notes.length) return false;
+  const sungNotes = notes;
   const bpm = tune.bpm * st.tempo;
   const t0 = 0.35;
-  const plan = planSong(notes, { body, bpm, t0, vibrato: st.vibrato });
+  const plan = planSong(sungNotes, { body, bpm, t0, vibrato: st.vibrato });
   hooks.onStart?.();
   const beat = 60 / bpm;
   let t = t0;

@@ -16,7 +16,7 @@ import {
   TUNES,
 } from "./ui/singing";
 import { lines } from "./song/fit";
-import { defaultF0 } from "./ui/body";
+import { PRESETS, defaultF0 } from "./ui/body";
 import { speakText, speakPinyinCell, stopSpeaking, speakingNow, SPEECH_RATE_DEFAULT, useSpeech, readingLine } from "./ui/speech";
 import { engine } from "./audio/AudioEngine";
 import { BASS_NOTE, BEAT_SOUNDS, CREATURES, creatureById, DEFAULT_SOURCE, NEUTRAL, restTip } from "./wasm/engine";
@@ -239,70 +239,226 @@ const SING_TABS = [
 
 type Syl = ReturnType<typeof useSing.getState>["syllables"][number];
 
-/** 外国歌的 id：选歌弹窗里跟中文歌分开一组，语言跟歌走 */
-const FOREIGN_SONG_IDS = new Set(["song:Ночной ветер", "song:Daisy Bell", "song:さくら さくら"]);
-
 /**
  * 选歌弹窗：不用系统下拉（手机上弹出大白框、占满屏、跟深色界面不搭），
- * 换成自己的深色底部小窗：中文歌 / 外国歌 / 曲调三组，两列紧凑排，
- * 当前选中的高亮，点一首就换上并关窗。跟说话页示例弹窗一个风格。
+ * 换成自己的深色底部小窗，两列紧凑排，当前选中的高亮，点一首就换上并关窗。
+ * 自带歌 / 后加的歌（传上来的，tunes.ts 里标了 removable）/ 自带曲调分开三类。
+ * 正常看就是原界面、没有删除标记；点右上「删除」才进删除模式，后加的歌
+ * 旁边出现垃圾桶，点「取消」标记消失回原界面。删除仍走二次确认，内置歌
+ * 锁定删不了，删掉当前选的歌自动切回小星星，删除结果存本机、刷新不复活，
+ * 删错了在删除模式的「已删除」里恢复（逻辑在 ui/singing.ts 的 deleteTune）。
  */
 function TunePicker(props: {
   current: string;
   onPick: (id: string) => void;
   onClose: () => void;
 }) {
-  const songs = TUNES.filter((t) => t.lyrics !== undefined);
-  const groups: { title: string; hint: string; items: typeof songs }[] = [
-    { title: "中文歌", hint: "连歌词一起换", items: songs.filter((t) => !FOREIGN_SONG_IDS.has(t.id)) },
-    { title: "外国歌", hint: "连歌词一起换，语言跟歌走", items: songs.filter((t) => FOREIGN_SONG_IDS.has(t.id)) },
-    { title: "曲调", hint: "只换旋律，歌词不变", items: TUNES.filter((t) => t.lyrics === undefined) },
+  const deletedTunes = useSing((s) => s.deletedTunes);
+  const deleteTune = useSing((s) => s.deleteTune);
+  const restoreTune = useSing((s) => s.restoreTune);
+  const [confirmDel, setConfirmDel] = useState<{ id: string; name: string } | null>(null);
+  /** 删除模式：平时关着、界面干净没标记；点「删除」才开，点「取消」关掉标记消失 */
+  const [deleteMode, setDeleteMode] = useState(false);
+  const visible = TUNES.filter((t) => !deletedTunes.includes(t.id));
+  const deleted = TUNES.filter((t) => deletedTunes.includes(t.id));
+  const songs = visible.filter((t) => t.lyrics !== undefined);
+  /** 有没有后加的歌可管（还在的或已删除待恢复的）：没有就不摆「删除」按钮 */
+  const canManage = TUNES.some((t) => t.removable);
+  const groups: { title: string; hint: string; items: typeof songs; empty?: string }[] = [
+    {
+      title: "自带歌",
+      hint: "连歌词一起换，外国歌语言跟歌走，删不了",
+      items: songs.filter((t) => !t.removable),
+    },
+    {
+      title: "后加的歌",
+      hint: "传上来的歌，连歌词一起换",
+      items: songs.filter((t) => t.removable),
+      empty: deleted.length > 0 ? "都删了，点右上「删除」能在「已删除」里恢复" : "还没有后加的歌",
+    },
+    { title: "自带曲调", hint: "只换旋律，歌词不变，删不了", items: visible.filter((t) => t.lyrics === undefined) },
   ];
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") props.onClose();
+      if (e.key !== "Escape") return;
+      if (confirmDel) setConfirmDel(null);
+      else if (deleteMode) setDeleteMode(false);
+      else props.onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [props]);
+  }, [props, confirmDel, deleteMode]);
 
   return (
     <div className="examples-backdrop" role="dialog" aria-modal="true" aria-label="选歌曲或曲调" onClick={props.onClose}>
       <div className="examples-sheet picker-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="examples-head">
-          <h2>选歌</h2>
-          <button type="button" className="chip" aria-label="关闭选歌" onClick={props.onClose}>
-            关闭
-          </button>
+          <h2>{deleteMode ? "删除后加的歌" : "选歌"}</h2>
+          <div className="picker-head-actions">
+            {deleteMode ? (
+              <button
+                type="button"
+                className="chip"
+                aria-label="取消删除模式，删除标记消失"
+                onClick={() => setDeleteMode(false)}
+              >
+                取消
+              </button>
+            ) : (
+              <>
+                {canManage && (
+                  <button
+                    type="button"
+                    className="chip picker-manage"
+                    aria-label="删除后加的歌，点开才出现删除标记"
+                    onClick={() => setDeleteMode(true)}
+                  >
+                    删除
+                  </button>
+                )}
+                <button type="button" className="chip" aria-label="关闭选歌" onClick={props.onClose}>
+                  关闭
+                </button>
+              </>
+            )}
+          </div>
         </div>
+        <p className="hint-text picker-del-hint">
+          {deleteMode
+            ? "点垃圾桶删后加的歌，自带歌和曲调删不了；点「取消」标记就消失。删错了在下面「已删除」里恢复。"
+            : "自带歌和后加的歌分开排；要删后加的歌，点右上「删除」。"}
+        </p>
+        {deleteMode && deleted.length > 0 && (
+          <div className="picker-group">
+            <p className="picker-title">
+              已删除
+              <span>点恢复就回来</span>
+            </p>
+            <div className="picker-grid">
+              {deleted.map((t) => {
+                const name = TUNE_ZH[t.id] ?? t.name;
+                return (
+                  <div key={t.id} className="picker-cell">
+                    <span className="picker-item picker-deleted-name">{name}</span>
+                    <button
+                      type="button"
+                      className="picker-restore"
+                      aria-label={`恢复${name}`}
+                      onClick={() => restoreTune(t.id)}
+                    >
+                      恢复
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            {deleted.length > 1 && (
+              <button
+                type="button"
+                className="chip picker-restore-all"
+                aria-label="恢复全部已删除的歌"
+                onClick={() => deleted.forEach((t) => restoreTune(t.id))}
+              >
+                全部恢复
+              </button>
+            )}
+          </div>
+        )}
         {groups.map((g) => (
           <div key={g.title} className="picker-group">
             <p className="picker-title">
               {g.title}
               <span>{g.hint}</span>
             </p>
+            {g.items.length === 0 && g.empty ? (
+              <p className="hint-text picker-empty">{g.empty}</p>
+            ) : (
             <div className="picker-grid">
               {g.items.map((t) => {
                 const name = TUNE_ZH[t.id] ?? t.name;
                 const on = t.id === props.current;
                 return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    className={`picker-item${on ? " on" : ""}`}
-                    aria-pressed={on}
-                    aria-label={on ? `${name}（当前）` : `选${name}`}
-                    onClick={() => props.onPick(t.id)}
-                  >
-                    {name}
-                    {on && <span className="picker-now">当前</span>}
-                  </button>
+                  <div key={t.id} className="picker-cell">
+                    <button
+                      type="button"
+                      className={`picker-item${on ? " on" : ""}`}
+                      aria-pressed={on}
+                      disabled={deleteMode}
+                      aria-label={
+                        deleteMode
+                          ? t.removable
+                            ? `${name}（后加的歌，点旁边垃圾桶删除）`
+                            : `${name}（自带，删不了）`
+                          : on
+                            ? `${name}（当前）`
+                            : `选${name}`
+                      }
+                      onClick={() => props.onPick(t.id)}
+                    >
+                      <span className="picker-name">{name}</span>
+                      {on && <span className="picker-now">当前</span>}
+                    </button>
+                    {deleteMode && t.removable && (
+                      <button
+                        type="button"
+                        className="picker-del"
+                        aria-label={`删除${name}`}
+                        onClick={() => setConfirmDel({ id: t.id, name })}
+                      >
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M3 6h18" />
+                          <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
+                          <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                          <path d="M10 11v6" />
+                          <path d="M14 11v6" />
+                        </svg>
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </div>
+            )}
           </div>
         ))}
       </div>
+
+      {confirmDel && (
+        <div
+          className="confirm-backdrop"
+          role="alertdialog"
+          aria-modal="true"
+          aria-label={`确认删除${confirmDel.name}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            setConfirmDel(null);
+          }}
+        >
+          <div className="confirm-sheet" onClick={(e) => e.stopPropagation()}>
+            <h2>删掉《{confirmDel.name}》？</h2>
+            <p>
+              删了选歌里就没有这首了，刷新也不会自己回来；删错了点「删除」能在「已删除」里恢复
+              {confirmDel.id === props.current ? "；它正是当前选的歌，删完自动切回小星星" : ""}。
+            </p>
+            <div className="confirm-row">
+              <button type="button" className="chip confirm-cancel" aria-label="取消删除" onClick={() => setConfirmDel(null)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="chip danger confirm-ok"
+                aria-label={`确认删除${confirmDel.name}`}
+                onClick={() => {
+                  deleteTune(confirmDel.id);
+                  setConfirmDel(null);
+                }}
+              >
+                删除
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -357,7 +513,7 @@ export function SingPanel() {
   const setSource = useStore((s) => s.setSource);
   const epilarynx = useStore((s) => s.artic.epilarynx);
   const setArtic = useStore((s) => s.setArtic);
-  const { lyrics, syllables, cursor, playing, at, tune, tempo, key, vibrato } = useSing();
+  const { lyrics, syllables, cursor, playing, at, tune, tempo, key, vibrato, alignError } = useSing();
   const setLyrics = useSing((s) => s.setLyrics);
   const setCursor = useSing((s) => s.setCursor);
   const setTune = useSing((s) => s.setTune);
@@ -464,6 +620,11 @@ export function SingPanel() {
               </Chip>
             </div>
 
+            {alignError && (
+              <p className="align-error" role="alert">
+                {alignError}
+              </p>
+            )}
             {syllables.length ? (
               <div className="ktv" aria-label="歌词提词">
                 <LyricLine indices={curLine} syllables={syllables} now={now} cursor={cursor} playing={!!playing} variant="now" onPick={pick} />
@@ -558,8 +719,12 @@ export function SingPanel() {
           current={tune}
           onPick={(id) => {
             setPickerOpen(false);
-            if (id === tune) return;
-            setTune(id);
+            const picked = TUNES.find((t) => t.id === id);
+            if (id === tune && !picked?.voice) return;
+            if (id !== tune) setTune(id);
+            // 绑了嗓音的歌（如儿歌绑童声）：选它自动切过去，
+            // 再点一次当前这首也能把嗓音拨回绑定的那副
+            if (picked?.voice) useStore.getState().setBody(PRESETS[picked.voice]);
             if (isPlaying) sing(id);
           }}
           onClose={() => setPickerOpen(false)}
@@ -585,6 +750,48 @@ export function SingPanel() {
         />
       )}
     </section>
+  );
+}
+
+/** 唱/停 + 当前歌名：全屏大看人头时底部就留这两样，不用缩回去停歌 */
+export function SingQuickControls() {
+  const start = useStore((s) => s.start);
+  const { playing, tune } = useSing();
+  const [pending, setPending] = useState(false);
+  const request = useRef(0);
+  const isPlaying = !!playing || pending;
+  const currentTune = TUNES.find((t) => t.id === tune);
+  const currentName = currentTune ? (TUNE_ZH[currentTune.id] ?? currentTune.name) : "选歌";
+
+  const sing = () => {
+    const n = ++request.current;
+    setPending(true);
+    const ready = async () => {
+      await start();
+      if (!useStore.getState().started) throw new Error("no audio");
+    };
+    playTune(tune, useStore.getState().body, ready)
+      .catch(() => {})
+      .finally(() => request.current === n && setPending(false));
+  };
+  const stopSing = () => {
+    request.current++;
+    setPending(false);
+    stopSinging();
+  };
+
+  return (
+    <div className="beat-quick">
+      <button
+        type="button"
+        className={`primary-btn small${isPlaying ? " playing" : ""}`}
+        aria-label={isPlaying ? "停下唱歌" : `唱${currentName}`}
+        onClick={() => (isPlaying ? stopSing() : sing())}
+      >
+        {isPlaying ? "停" : "唱"}
+      </button>
+      <span className="quick-label">{currentName}</span>
+    </div>
   );
 }
 
@@ -675,6 +882,7 @@ function PlayReadouts() {
 }
 
 export function PlayPanel() {
+  const threeD = useStore((s) => s.threeDByMode.play);
   const body = useStore((s) => s.body);
   const source = useStore((s) => s.source);
   const setSource = useStore((s) => s.setSource);
@@ -702,7 +910,7 @@ export function PlayPanel() {
           ))}
         </div>
         <span className="spacer" />
-        <span className="play-bar-hint">拖人头摆姿势</span>
+        <span className="play-bar-hint">{threeD ? "拖动转头 · 关 3D 拖舌头" : "拖人头摆姿势"}</span>
       </div>
 
       <div key={tab} className="sing-page">
@@ -1141,6 +1349,49 @@ export function SpeakPanel() {
         </div>
       )}
     </section>
+  );
+}
+
+/** 说/停 + 当前文本：全屏大看人头时底部就留这两样，不用缩回去停 */
+export function SpeakQuickControls() {
+  const body = useStore((s) => s.body);
+  const f0 = defaultF0(body);
+  const start = useStore((s) => s.start);
+  const { text, rate } = useSpeech();
+  const [busy, setBusy] = useState(false);
+  const speaking = useSpeaking();
+  const request = useRef(0);
+
+  const speak = async () => {
+    const n = ++request.current;
+    setBusy(true);
+    try {
+      await start();
+      if (!useStore.getState().started || request.current !== n) return;
+      await speakText(text, { ipa: false, lang: "en", body, rate, f0 });
+    } finally {
+      if (request.current === n) setBusy(false);
+    }
+  };
+  const stop = () => {
+    request.current++;
+    setBusy(false);
+    stopSpeaking();
+  };
+
+  return (
+    <div className="beat-quick">
+      <button
+        type="button"
+        className={`primary-btn small${speaking ? " playing" : ""}`}
+        disabled={busy && !speaking}
+        aria-label={speaking ? "停下说话" : "说当前文本"}
+        onClick={() => (speaking ? stop() : void speak())}
+      >
+        {busy && !speaking ? "准备中…" : speaking ? "停" : "说"}
+      </button>
+      <span className="quick-label">{text.trim() || "还没写要说的话"}</span>
+    </div>
   );
 }
 

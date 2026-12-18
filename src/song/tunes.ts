@@ -22,6 +22,13 @@ export interface Tune {
   phrases: [number, number][][];
   /** a demo song's own words: choosing it puts them in the lyrics, and Sing sings them a syllable to a note */
   lyrics?: string;
+  /** 后加/导入的歌才标这个：选歌弹窗里带删除按钮，用户能在软件里直接删谱。
+   *  内置歌（小星星、原有中文歌、外国歌、曲调）不标，锁定删不了。
+   *  以后导入的歌存本机时也标 removable，走同一套删除逻辑（ui/singing.ts）。 */
+  removable?: boolean;
+  /** 绑定的嗓音：选这首歌自动切到这副嗓子（如儿歌绑童声）。
+   *  切换在选歌入口做（panels.tsx），手动改嗓音后不强行拨回。 */
+  voice?: "male" | "female" | "child";
 }
 
 /** the demo songs the moods take their melodies from */
@@ -249,6 +256,7 @@ const ZH_SONGS: Tune[] = [
       [["2", 0.5], ["4", 0.5], ["3", 0.5], ["2", 0.5], ["1", 2]],
     ]),
   },
+
 ];
 
 const MOODS: Tune[] = [
